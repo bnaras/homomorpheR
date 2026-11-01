@@ -31,3 +31,5 @@
 #    by hand from the package root. Nothing in the build or check path
 #    reads them, so they have no business in the tarball.
 ^tools$
+#    notes/ holds design plans; maintainer-only.
+^notes$
