@@ -7,7 +7,10 @@
 Veeraragavan, Boudko and Nygård (npj Digital Medicine 9:775, 2026;
 monorepo `papers/kaplan_meir_supp.pdf` is the main text,
 `papers/kaplan_meir.pdf` the supplementary proofs) fit a federated
-Kaplan–Meier curve with threshold CKKS. Two points from reading it:
+Kaplan–Meier curve with threshold CKKS. Full critique in the
+monorepo at `notes/paper-critiques/veeraragavan-2026-federated-km.md`.
+Theorem numbers below are main-text; the supplement's are in
+brackets. Two points from reading it:
 
 1. Their Phase A sends each site's set of unique observed times
    (events and censorings) to the coordinator in plaintext and
@@ -16,7 +19,7 @@ Kaplan–Meier curve with threshold CKKS. Two points from reading it:
    the other's times by set difference. Their Phase A theorem
    (Thm 20) simulates the key-generation transcript *given* the
    grid, so the grid itself is never analyzed.
-2. Their Prop. 10 says the released curve reveals hazards
+2. Their Prop. 9 [supp. Prop. 10] says the released curve reveals hazards
    d_i/n_i but not counts. With continuous times d_i = 1 almost
    everywhere, so n_i = 1/h_i; ties need a small integer search
    constrained by n_{i+1} = n_i - d_i - c_i. The released curve
@@ -25,7 +28,7 @@ Kaplan–Meier curve with threshold CKKS. Two points from reading it:
    plaintext protocol still applies to their output.
 
 Counts are integers, so threshold BFV gives the pooled curve
-exactly; their CKKS perturbation bounds (Thm 7, Props 11–13) are
+exactly; their CKKS perturbation bounds (Thm 6, Props 10–12; supp. Thm 7, Props 11–13) are
 not needed for KM.
 
 All existing homomorpheR Cox vignettes (`cox`, `cox-threshold`,
