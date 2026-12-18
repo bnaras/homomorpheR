@@ -4,7 +4,7 @@
 \alias{master_aggregate}
 \title{Run one round of the master/worker protocol}
 \usage{
-master_aggregate(master, theta)
+master_aggregate(master, theta, len = 1L)
 }
 \arguments{
 \item{master}{a \link{Master}, wired to its workers — with
@@ -13,10 +13,18 @@ master_aggregate(master, theta)
 
 \item{theta}{the current parameter value (passed through to each
 worker).}
+
+\item{len}{the number of values each worker contributes. The default,
+\code{1}, is a single number, such as a log-likelihood. A worker whose
+\code{contribution_fn} returns a vector, such as a deviance followed by
+its gradient, needs \code{len} set to the length of that vector; the
+decrypted total has that many values. Passed to \code{\link[=decrypt]{decrypt()}}, so it
+is available with a \link{CKKSMaster} or a \link{ThresholdMaster} and not
+with the frozen \link{PaillierMaster}.}
 }
 \value{
-the aggregated value, or \code{NA_real_} if some site found
-\code{theta} non-evaluable.
+the aggregated value, a numeric vector of length \code{len}, or
+\code{NA_real_} if some site found \code{theta} non-evaluable.
 }
 \description{
 Backend-agnostic: sites are reached through \code{\link[=contribute]{contribute()}} and the

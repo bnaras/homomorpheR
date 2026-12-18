@@ -3,52 +3,53 @@
 \docType{data}
 \name{cvxr_consensus}
 \alias{cvxr_consensus}
-\title{Precomputed encrypted Cox-lasso consensus-ADMM results}
+\title{Precomputed encrypted Cox elastic net consensus-ADMM results}
 \format{
 A named list with components
 \describe{
-\item{params}{list of the run constants: \code{K} (screened probes,
-100), \code{LAMBDA} (L1 penalty, 5), \code{RHO} (ADMM penalty, 50),
-\code{MAX_ITER} (200), \code{TOL} (5e-3).}
-\item{top_idx}{integer vector of length \code{K}; column indices into
-\code{DLBCL_gex} of the top-\code{K} univariate-screened probes.}
-\item{sigma_K}{numeric vector of length \code{K}; pooled standard
-deviations of the screened probes, for the back-transform to
-the original scale.}
-\item{agg_beta}{numeric vector of length \code{K}; centralized CVXR
-Cox-lasso coefficients (the ground truth), on the standardized
-scale.}
-\item{z_ref}{numeric vector of length \code{K}; consensus-ADMM
-coefficients computed in the clear (cleartext reference).}
-\item{z_enc}{numeric vector of length \code{K}; consensus-ADMM
-coefficients under threshold FHE.}
-\item{trajectory}{list of numeric vectors of length \code{K}; the
-encrypted consensus iterate \eqn{z^t} at each ADMM iteration.}
+\item{params}{list of the run constants: \code{ALPHA} and \code{LAMBDA} (the
+elastic net weights, from \link{cox_results}), \code{RHO} (ADMM penalty),
+\code{MAX_ITER}, \code{TOL}, and \code{CORES} (cores used for the sites' local
+solves).}
+\item{sigma}{numeric vector, one per gene; pooled standard
+deviations, for the back-transform to the original scale.}
+\item{gamma_glmnet}{numeric vector, one per gene; the centralized
+\code{glmnet} coefficients on the standardized scale.}
+\item{z_ref}{consensus-ADMM coefficients computed in the clear
+(cleartext reference), standardized scale.}
+\item{z_enc}{consensus-ADMM coefficients under threshold FHE,
+standardized scale.}
+\item{top8}{indices of the eight largest coefficients of \code{z_enc}.}
+\item{trajectory_top}{matrix, iterations by 8; the encrypted
+consensus iterate \eqn{z^t} of those eight genes at each ADMM
+iteration.}
 \item{n_iter_ref, n_iter_enc}{iterations to convergence for the
-plaintext and encrypted runs.}
-\item{pool_agree}{list \code{mu}, \code{sigma}: max absolute disagreement
-between the encrypted and plaintext pooled standardization
-moments.}
-\item{screen_match}{logical; whether the encrypted screen selected
-the same probes, in the same order, as the plaintext screen.}
+cleartext and encrypted runs.}
+\item{pool_agree}{list \code{n}, \code{mu}, \code{sigma}: max absolute
+disagreement between the encrypted and cleartext pooled
+standardization moments.}
+\item{seconds_ref, seconds_enc}{elapsed seconds of the two runs.}
+\item{versions}{versions of \code{CVXR}, \code{clarabel}, \code{openfhe.R} and
+\code{homomorpheR} that produced the object.}
 }
 }
 \usage{
 cvxr_consensus
 }
 \description{
-Result objects from the encrypted stratified Cox-lasso
-consensus-ADMM demonstration on the \link{DLBCL} / \link{DLBCL_gex} cohort:
-a centralized \link[CVXR:CVXR-package]{CVXR} ground-truth fit, the same
-fit recovered by consensus ADMM in the clear, and the encrypted
-threshold-FHE fit, whose standardization, screening, and consensus
-rounds all run under encryption. The
-iterated ADMM runs are expensive, so they are computed once
-and shipped here; the manuscript and the \code{cvxr-cox-lasso-dlbcl}
-vignette load this object instead of recomputing (see Details).
+Result objects from the encrypted stratified Cox elastic net
+consensus-ADMM demonstration on the \link{OTTA} / \link{OTTA_gex} data: the
+centralized \code{glmnet} fit of \link{cox_results} on the standardized scale,
+the same fit recovered by consensus ADMM in the clear with
+\link[CVXR:CVXR-package]{CVXR} local solves, and the encrypted
+threshold-FHE fit, whose standardization and consensus rounds run
+under encryption. The iterated ADMM runs are expensive, so they are
+computed once and shipped here; the manuscript and the
+\code{cvxr-cox-enet} vignette load this object instead of recomputing
+(see Details).
 }
 \details{
-The \code{cvxr-cox-lasso-dlbcl} vignette is the single source of truth.
+The \code{cvxr-cox-enet} vignette is the single source of truth.
 \code{data-raw/cvxr_consensus.R} extracts its code chunks with
 \code{\link[knitr:purl]{knitr::purl()}} into \code{inst/scripts/cvxr-consensus.R}, runs that
 script, and saves the result. The openfhe-jss manuscript reads the
@@ -58,6 +59,6 @@ results. Find the installed copy with
 \code{system.file("scripts", "cvxr-consensus.R", package = "homomorpheR")}.
 }
 \seealso{
-\link{DLBCL}, \link{DLBCL_gex}
+\link{OTTA}, \link{OTTA_gex}, \link{cox_results}
 }
 \keyword{datasets}

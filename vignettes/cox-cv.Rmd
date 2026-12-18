@@ -1,0 +1,412 @@
+---
+title: "Federated Cross-Validation for the Cox Elastic Net"
+author: "Balasubramanian Narasimhan"
+date: '`r Sys.Date()`'
+bibliography: homomorphing.bib
+output:
+  html_document:
+  fig_caption: yes
+  theme: cerulean
+  toc: yes
+  toc_depth: 2
+vignette: >
+  %\VignetteIndexEntry{Federated Cross-Validation for the Cox Elastic Net}
+  %\VignetteEngine{knitr::rmarkdown}
+  \usepackage[utf8]{inputenc}
+---
+
+```{r ktab, echo=FALSE}
+## Tables through kableExtra. Math written as $...$ in headers, cells
+## and captions becomes \( ... \) and `code` becomes <code>, because
+## pandoc does not process math inside a raw HTML table.
+ktab <- function(x, ..., col.names = names(x), caption = NULL) {
+    tex <- function(s)
+        gsub("`([^`]*)`", "<code>\\1</code>",
+             gsub("\\$([^$]+)\\$", "\\\\(\\1\\\\)", s))
+    chr <- vapply(x, is.character, logical(1))
+    x[chr] <- lapply(x[chr], tex)
+    tab <- knitr::kable(x, format = "html", escape = FALSE,
+                        col.names = tex(col.names),
+                        caption = if (!is.null(caption)) tex(caption), ...)
+    kableExtra::kable_styling(tab, bootstrap_options = c("striped", "condensed"),
+                              full_width = TRUE)
+}
+tex_sci <- function(x) {
+    e <- ifelse(x == 0, 0, floor(log10(abs(x))))
+    ifelse(x == 0, "$0$",
+           sprintf("$%.1f \\times 10^{%d}$", x / 10^e, as.integer(e)))
+}
+```
+
+```{r echo=F, purl=FALSE}
+knitr::opts_chunk$set(
+  message = FALSE,
+  warning = FALSE,
+  error = FALSE,
+  tidy = FALSE,
+  cache = FALSE
+)
+## The chunks gated `eval = RECOMPUTE` use the expression matrix, which
+## is not in the package: the chunk that downloads it, the folds and
+## the cross-validations. They are shown but not run when the vignette
+## builds; their results are read from data(cox_cv_results), produced
+## by data-raw/cox_cv_results.R from these same chunks.
+## HOMOMORPHER_RECOMPUTE=true runs them for real.
+if (!exists("RECOMPUTE"))
+    RECOMPUTE <- isTRUE(as.logical(Sys.getenv("HOMOMORPHER_RECOMPUTE", "FALSE")))
+data(cox_cv_results, package = "homomorpheR")
+```
+
+## The statistical problem
+
+`vignette("cox")` and `vignette("cox-threshold")` fit a
+study-stratified Cox model with the elastic net penalty across the
+sites of the ovarian cancer data, at a penalty weight $\lambda$ that
+`cv.glmnet()` chose on all records. This vignette chooses $\lambda$
+across the sites.
+
+In $K$-fold cross-validation the patients are divided into $K$ folds.
+For each fold $k$ the model is fitted to the patients outside the
+fold, along a decreasing sequence $\lambda_1 > \lambda_2 > \dots$,
+and each fit $\hat\beta_{-k}(\lambda_j)$ is scored on the patients in
+the fold. For the Cox model `cv.glmnet()` scores a fit by the
+difference between its deviance on all patients and its deviance on
+the patients outside the fold,
+
+$$
+\mathrm{cv}_k(\lambda_j) \;=\; \frac{1}{n_k}
+  \Bigl[ D\bigl(\hat\beta_{-k}(\lambda_j)\bigr)
+       - D_{-k}\bigl(\hat\beta_{-k}(\lambda_j)\bigr) \Bigr],
+$$
+
+where $n_k$ is the number of patients in fold $k$. The
+cross-validation curve is the mean of the $\mathrm{cv}_k$ over the
+folds, weighted by $n_k$, and $\lambda$ is the value that minimizes
+it.
+
+With one baseline hazard per site, $D$ and $D_{-k}$ are sums over the
+sites, and so are the $n_k$. Each fit is the fit of
+`vignette("cox")` on a subset of every site's records. So the whole
+procedure runs on sums over the sites, provided each site knows which
+of its own patients are in which fold.
+
+## The data and the folds
+
+```{r cox-cv-data, eval=RECOMPUTE}
+library(homomorpheR)
+library(survival)
+library(glmnet)
+data(OTTA)
+OTTA_gex <- otta_gex()
+data(cox_results)
+
+n <- nrow(OTTA_gex)
+p <- ncol(OTTA_gex)
+alpha  <- cox_results$alpha
+nfolds <- 5
+```
+
+```{r echo=FALSE, purl=FALSE, eval=!RECOMPUTE}
+suppressPackageStartupMessages(library(homomorpheR))
+data(OTTA)
+data(cox_results)
+n <- nrow(OTTA)
+p <- length(cox_results$beta_glmnet)
+alpha  <- cox_results$alpha
+nfolds <- nrow(cox_cv_results$cv_enc$rounds)   # one row per fold
+```
+
+The data are the `r format(n, big.mark = ",")` women with high-grade
+serous ovarian cancer of @Millstein2020, from
+`r nlevels(OTTA$site)` contributing studies, with overall survival and
+the expression of `r p` genes; `vignette("cox")` describes them. The
+mixing weight is $\alpha$ = `r alpha`, as there.
+
+As in `vignette("cox")`, `otta_gex()` reads the expression matrix from
+the deposit, and the chunks that use it are shown as they were run.
+Their results are stored in `cox_cv_results`.
+
+Each site assigns its own patients to the `r nfolds` folds, within
+survival status, and tells no one. In this vignette the assignments
+are drawn in one pass over the sites with one seed, the code of
+`vignette("cox")`, so that `cv.glmnet()` can be run on the same folds.
+
+```{r cox-cv-folds, eval=RECOMPUTE}
+set.seed(42)
+foldid <- integer(n)
+for (i in split(seq_len(n), interaction(OTTA$site, OTTA$status, drop = TRUE)))
+    foldid[i] <- rep_len(sample.int(nfolds), length(i))
+
+site_data <- lapply(split(seq_len(n), OTTA$site), function(i)
+    list(x = OTTA_gex[i, , drop = FALSE],
+         y = Surv(OTTA$time[i], OTTA$status[i]),
+         fold = foldid[i]))
+```
+
+## The protocol
+
+Keys are generated as in `vignette("cox-threshold")`: each site holds
+a share of the secret key, and the aggregator holds none. Every reply
+below is encrypted under the joint public key, the aggregator adds
+the replies, and the sum is decrypted with a partial decryption from
+every site.
+
+1. The aggregator obtains the sequence of penalty weights from two
+   rounds on all records: the moments query of `vignette("cox")`, and
+   the deviance and gradient at $\beta = 0$. The largest weight is the
+   smallest at which no gene enters the model, and the sequence
+   decreases from it as `glmnet`'s does.
+2. For each fold $k$ and each $\lambda_j$ in turn, the aggregator
+   runs the fit of `vignette("cox")`, with each site computing on its
+   patients outside fold $k$. The fit at $\lambda_j$ starts from the
+   fit at $\lambda_{j-1}$.
+3. After each fit, one more round returns the deviance at
+   $\hat\beta_{-k}(\lambda_j)$ on all patients, the deviance on the
+   patients outside fold $k$, and $n_k$.
+4. The aggregator stops going down the sequence when the minimum of
+   the curve lies `patience` values back.
+
+Besides what it sees in `vignette("cox-threshold")`, the aggregator
+sees the same sums restricted to the patients outside each fold, and
+the three numbers of step 3 for every fold and $\lambda_j$. All are
+sums over all the sites.
+
+## What a site computes
+
+The site function and the loop of `vignette("cox")` are installed
+with the package as a script.
+
+```{r cox-cv-code}
+source(system.file("scripts", "cox-enet.R", package = "homomorpheR"))
+```
+
+A query now names a fold. The site answers the two queries of
+`vignette("cox")` on its patients outside that fold; fold 0 stands
+for no fold, that is, all of its patients. The third kind of query is
+step 3 of the protocol.
+
+```{r cox-cv-site-function}
+local_summary_cv <- function(data, query) {
+    outside <- data$fold != query$fold
+    rows    <- list(x = data$x[outside, , drop = FALSE], y = data$y[outside])
+    deviance_at <- function(d)
+        local_summary(d, list(kind = "deviance", beta = query$beta))[1]
+    switch(query$kind,
+        moments  = ,
+        deviance = local_summary(rows, query),
+        heldout  = c(deviance_at(data), deviance_at(rows), sum(!outside)))
+}
+```
+
+## What the aggregator computes
+
+`lambda_sequence()` is step 1 of the protocol. The constants are
+`glmnet`'s defaults for these data: `nlambda = 60` values, the last
+$10^{-4}$ times the first.
+
+```{r cox-cv-lambda}
+lambda_sequence <- function(total, alpha, nlambda = 60, ratio = 1e-4) {
+    m <- total(list(kind = "moments", fold = 0))
+    p <- (length(m) - 1) / 2
+    n <- m[1]
+    sigma <- sqrt(m[p + 1 + seq_len(p)] / n - (m[1 + seq_len(p)] / n)^2)
+    at_zero <- total(list(kind = "deviance", beta = numeric(p), fold = 0))
+    lambda_max <- max(abs(at_zero[-1] / (2 * n * sigma))) / alpha
+    lambda_max * ratio^(seq(0, nlambda - 1) / (nlambda - 1))
+}
+```
+
+`cv_path()` is steps 2 to 4. It calls `enet_fit()` of
+`vignette("cox")` with a `total` that adds the fold to every query.
+
+```{r cox-cv-path}
+cv_path <- function(total, lambda, alpha, nfolds, tol = 1e-5, patience = 5) {
+    in_fold <- function(k) function(query) total(c(query, list(fold = k)))
+    fits   <- vector("list", nfolds)        # the latest fit of each fold
+    cvraw  <- matrix(NA_real_, nfolds, length(lambda))
+    rounds <- matrix(0L, nfolds, length(lambda))
+    n_k    <- numeric(nfolds)
+    cvm    <- cvsd <- rep(NA_real_, length(lambda))
+    for (j in seq_along(lambda)) {
+        for (k in seq_len(nfolds)) {
+            fits[[k]] <- enet_fit(in_fold(k), lambda[j], alpha,
+                                  start = fits[[k]], tol = tol)
+            h <- in_fold(k)(list(kind = "heldout", beta = fits[[k]]$beta))
+            cvraw[k, j]  <- (h[1] - h[2]) / h[3]
+            n_k[k]       <- h[3]
+            rounds[k, j] <- fits[[k]]$rounds + 1L
+        }
+        cvm[j]  <- weighted.mean(cvraw[, j], n_k)
+        cvsd[j] <- sqrt(weighted.mean((cvraw[, j] - cvm[j])^2, n_k) /
+                        (nfolds - 1))
+        if (j - which.min(cvm[seq_len(j)]) >= patience) break
+    }
+    done <- seq_len(j)
+    list(lambda = lambda[done], cvm = cvm[done], cvsd = cvsd[done],
+         rounds = rounds[, done, drop = FALSE], index_min = which.min(cvm[done]))
+}
+```
+
+The fits inside the cross-validation stop at `tol = 1e-5`, a looser
+tolerance than that of the final fit.
+
+## The cross-validation in the clear
+
+First the procedure runs on the sums of the sites' replies in the
+clear.
+
+```{r cox-cv-clear, eval=RECOMPUTE}
+plain_total <- function(query)
+    Reduce(`+`, lapply(site_data, local_summary_cv, query = query))
+
+lambda <- lambda_sequence(plain_total, alpha)
+clear_seconds <- system.time(
+    cv_clear <- cv_path(plain_total, lambda, alpha, nfolds)
+)[["elapsed"]]
+```
+
+## The cross-validation under threshold keys
+
+A reply has $2p + 1$, $p + 1$ or 3 numbers, according to the kind of
+query.
+
+```{r cox-cv-encrypted, eval=RECOMPUTE}
+cc <- openfhe.R::fhe_context("CKKS",
+                             multiplicative_depth = 1L,
+                             scaling_mod_size     = 59L,
+                             first_mod_size       = 60L,
+                             batch_size           = 2048L,
+                             features             = c(openfhe.R::Feature$MULTIPARTY))
+workers <- lapply(names(site_data), function(s)
+    make_worker(name = s, data = site_data[[s]],
+                contribution_fn = local_summary_cv))
+master <- make_threshold_master("Aggregator", crypto_context = cc,
+                                sites = workers)
+
+enc_rounds <- 0L
+encrypted_total <- function(query) {
+    enc_rounds <<- enc_rounds + 1L
+    master_aggregate(master, query,
+                     len = switch(query$kind,
+                                  moments = 2 * p + 1, deviance = p + 1,
+                                  heldout = 3))
+}
+
+enc_seconds <- system.time({
+    lambda_enc <- lambda_sequence(encrypted_total, alpha)
+    cv_enc     <- cv_path(encrypted_total, lambda_enc, alpha, nfolds)
+})[["elapsed"]]
+```
+
+## Cross-validation on all records
+
+`cv.glmnet()` on all records, with the same folds, is run twice on
+the penalty weights that the federated procedure visited: at its
+default convergence tolerance, and at the tight tolerance of
+`vignette("cox")`.
+
+```{r cox-cv-glmnet, eval=RECOMPUTE}
+y_all <- stratifySurv(Surv(OTTA$time, OTTA$status), OTTA$site)
+cv_glmnet <- function(...)
+    cv.glmnet(OTTA_gex, y_all, family = "cox", alpha = alpha,
+              foldid = foldid, lambda = cv_enc$lambda,
+              cox.ties = "breslow", ...)
+
+cv_default <- cv_glmnet()
+
+tight_control <- list(thresh = 1e-15, maxit = 1e7,
+                      epsnr = 1e-13, mxitnr = 200)
+glmnet_seconds <- system.time(
+    cv_tight <- cv_glmnet(control = tight_control)
+)[["elapsed"]]
+```
+
+```{r eval=RECOMPUTE, echo=FALSE}
+curve <- function(cv) list(lambda = cv$lambda, cvm = cv$cvm, cvsd = cv$cvsd,
+                           index_min = which.min(cv$cvm))
+cox_cv_results <- list(
+    lambda         = lambda,
+    lambda_enc     = lambda_enc,
+    cv_clear       = cv_clear,
+    cv_enc         = cv_enc,
+    cv_default     = curve(cv_default),
+    cv_tight       = curve(cv_tight),
+    clear_seconds  = clear_seconds,
+    enc_seconds    = enc_seconds,
+    enc_rounds     = enc_rounds,
+    glmnet_seconds = glmnet_seconds,
+    versions      = vapply(c("glmnet", "openfhe.R", "homomorpheR"),
+                            function(pkg) as.character(packageVersion(pkg)), ""))
+```
+
+```{r echo=FALSE, purl=FALSE, eval=!RECOMPUTE}
+lambda         <- cox_cv_results$lambda
+lambda_enc     <- cox_cv_results$lambda_enc
+cv_clear       <- cox_cv_results$cv_clear
+cv_enc         <- cox_cv_results$cv_enc
+cv_default     <- cox_cv_results$cv_default
+cv_tight       <- cox_cv_results$cv_tight
+clear_seconds  <- cox_cv_results$clear_seconds
+enc_seconds    <- cox_cv_results$enc_seconds
+enc_rounds     <- cox_cv_results$enc_rounds
+glmnet_seconds <- cox_cv_results$glmnet_seconds
+```
+
+## Comparison
+
+```{r echo=FALSE}
+all_cv  <- cox_results$cv                 # cv.glmnet's own sequence, default tolerance
+n_done  <- length(cv_enc$lambda)
+curves  <- list("federated, in the clear"              = cv_clear,
+                "federated, under threshold keys"      = cv_enc,
+                "`cv.glmnet()`, default tolerance"     = cv_default,
+                "`cv.glmnet()`, tight tolerance"       = cv_tight)
+i_min   <- vapply(curves, function(cv) which.min(cv$cvm), 1L)
+## The sentences around the table state these facts.
+stopifnot(length(cv_clear$lambda) == n_done,
+          length(unique(i_min)) == 1L,
+          isTRUE(all.equal(cv_enc$lambda[i_min[[2]]], cox_results$lambda)))
+comparison <- data.frame(
+    curve   = names(curves),
+    index   = i_min,
+    lambda  = vapply(curves, function(cv) cv$lambda[which.min(cv$cvm)], 1),
+    cvm     = vapply(curves, function(cv) min(cv$cvm), 1),
+    cvsd    = vapply(curves, function(cv) cv$cvsd[which.min(cv$cvm)], 1),
+    d_tight = tex_sci(vapply(curves, function(cv)
+                  max(abs(cv$cvm - cv_tight$cvm)), 1)))
+ktab(comparison, row.names = FALSE, align = "lrrrrr", digits = 5,
+     col.names = c("Cross-validation", "Index of the minimum",
+                   "$\\lambda$ at the minimum", "Curve at the minimum",
+                   "Standard error there",
+                   "Largest difference from the tight `cv.glmnet()` curve"),
+     caption = sprintf("Cross-validation of the elastic net fit on the ovarian cancer data over the first %d penalty weights: across the sites, in the clear and under threshold keys, and on all records with `cv.glmnet()`.", n_done))
+```
+
+The federated procedure visited `r n_done` penalty weights before it
+stopped. The four curves have their minimum at the same weight, which
+is the $\lambda$ = `r signif(cox_results$lambda, 4)` used in
+`vignette("cox")`. The weights that the aggregator derived under
+encryption differ from `cv.glmnet()`'s own sequence by at most
+`r signif(max(abs(lambda_enc[seq_along(all_cv$lambda)] / all_cv$lambda - 1)), 2)`
+in relative terms.
+
+```{r cox-cv-fig, echo=FALSE, purl=FALSE, fig.width=7, fig.height=4.5, fig.cap="Cross-validation curves on the ovarian cancer data. Points with bars: the federated cross-validation under threshold keys, with one standard error either side. Solid line: `cv.glmnet()` at the tight tolerance. Dashed line: `cv.glmnet()` at its default tolerance. The vertical line marks the minimum."}
+lx <- log(cv_enc$lambda)
+plot(lx, cv_enc$cvm, pch = 19, cex = 0.7, col = "steelblue4",
+     ylim = range(cv_enc$cvm - cv_enc$cvsd, cv_enc$cvm + cv_enc$cvsd),
+     xlab = expression(log(lambda)), ylab = "Partial likelihood deviance")
+segments(lx, cv_enc$cvm - cv_enc$cvsd, lx, cv_enc$cvm + cv_enc$cvsd,
+         col = "steelblue4")
+lines(log(cv_tight$lambda), cv_tight$cvm)
+lines(log(cv_default$lambda), cv_default$cvm, lty = 2)
+abline(v = lx[cv_enc$index_min], lty = 3)
+```
+
+The cross-validation under threshold keys took
+`r format(enc_rounds, big.mark = ",")` rounds and
+`r round(enc_seconds / 60)` minutes,
+`r signif(enc_seconds / enc_rounds, 2)` seconds per round. In the
+clear it took `r round(clear_seconds)` seconds, and `cv.glmnet()` at
+the tight tolerance took `r round(glmnet_seconds)` seconds.
+
+## References

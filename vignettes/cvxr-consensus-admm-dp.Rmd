@@ -101,8 +101,8 @@ show_budget <- function(tab, T_iter) {
 ## Introduction
 This vignette is a demonstration. It fits an L2-regularized
 logistic regression across $N$ sites by consensus ADMM under
-threshold FHE, the protocol `vignette("cvxr-cox-lasso-dlbcl")` uses
-for the Cox lasso. Each site solves its local problem with CVXR,
+threshold FHE, the protocol `vignette("cvxr-cox-enet")` uses
+for the Cox elastic net. Each site solves its local problem with CVXR,
 and the aggregator decrypts only the average of the sites'
 encrypted vectors.
 

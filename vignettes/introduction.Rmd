@@ -297,13 +297,16 @@ be platforms for such model fitting.
 
 - *Distributed Maximum Likelihood Estimation* — the smallest
   complete model fit, and the place to start in this group.
-- *Distributed Stratified Cox Regression* — survival analysis
-  across sites, using `survival` unchanged.
+- *Distributed Stratified Cox Regression* — survival analysis with
+  the elastic net penalty across 20 sites, on ovarian cancer gene
+  expression data, against `glmnet`.
 - *Distributed Cox Regression with Threshold Key Generation* — the
   same fit with no single party able to decrypt.
-- *Federated Cox-Lasso via Consensus ADMM on DLBCL* — convex
-  optimization across sites, using `CVXR` unchanged, on DLBCL gene
-  expression data.
+- *Federated Cross-Validation for the Cox Elastic Net* — choosing the
+  penalty weight across the sites.
+- *Federated Cox Elastic Net via Consensus ADMM* — convex
+  optimization across sites, using `CVXR` unchanged, on the same
+  data.
 
 **Prediction and retrieval.** Two parties, one holding a model and
 one holding data, neither willing to reveal theirs.

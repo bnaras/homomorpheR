@@ -59,6 +59,25 @@ master2 <- make_threshold_master("M2", cc, list(b1, b2))
 expect_true(is.na(master_aggregate(master2, 0.001)))
 expect_true(!is.na(master_aggregate(master2, 1.0)))
 
+## Vector contributions: each site returns several values, and `len`
+## says how many to decrypt. The context above packs 8 values.
+vec_fn <- function(d, theta) c(sum(d) * theta, length(d), sum(d^2))
+v1 <- make_worker("V1", c(2, 3),    vec_fn)
+v2 <- make_worker("V2", c(4, 5),    vec_fn)
+v3 <- make_worker("V3", c(6, 7, 8), vec_fn)
+master_v <- make_threshold_master("MV", cc, list(v1, v2, v3))
+direct_v <- vec_fn(c(2, 3, 4, 5, 6, 7, 8), 1.5)
+total_v  <- master_aggregate(master_v, 1.5, len = 3L)
+expect_equal(length(total_v), 3L)
+expect_true(max(abs(total_v - direct_v)) < 1e-3)
+## The default still returns the first value only.
+expect_equal(length(master_aggregate(master_v, 1.5)), 1L)
+expect_true(abs(master_aggregate(master_v, 1.5) - direct_v[1]) < 1e-3)
+expect_error(master_aggregate(master_v, 1.5, len = 0),
+             pattern = "positive whole number")
+expect_error(master_aggregate(master_v, 1.5, len = 2.5),
+             pattern = "positive whole number")
+
 ## A single site is degenerate: no threshold to speak of.
 expect_error(make_threshold_master("M", cc, list(make_worker("S", 1, local_nll))),
              pattern = "at least two sites")

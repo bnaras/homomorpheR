@@ -172,8 +172,8 @@ to any other party.
 For Poisson MLE the protocol uses only additions, so the additive
 Paillier scheme would also suffice. CKKS saves the integer encoding
 of real numbers that Paillier needs. The same holds for stratified
-Cox regression (`vignette("cox")`), where the sites' partial
-log-likelihoods are summed. Multiplying encrypted values is needed
+Cox regression (`vignette("cox")`), where the sites' deviances and
+their gradients are summed. Multiplying encrypted values is needed
 only when the computation itself runs on encrypted data, as in the
 sigmoid of `vignette("encrypted-regression")`.
 

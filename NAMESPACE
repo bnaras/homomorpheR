@@ -31,6 +31,7 @@ export(make_ncparty)
 export(make_threshold_master)
 export(make_worker)
 export(master_aggregate)
+export(otta_gex)
 export(paillier_keypair)
 export(partial_decrypt)
 export(random.bigz)
@@ -59,6 +60,7 @@ importFrom(S7,
 )
 importFrom(cli,
   cli_abort,
+  cli_inform,
   format_inline
 )
 importFrom(gmp,

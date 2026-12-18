@@ -5,10 +5,25 @@
 \alias{cox_results}
 \title{Precomputed results for the \code{cox} vignette}
 \format{
-A list with \code{coef} (estimate and standard-error matrix of
-the encrypted single-decrypter \code{stats4::mle()} fit), \code{loglik}
-(its log-likelihood), and \code{counts} (function and gradient
-evaluation counts).
+A list with
+\describe{
+\item{alpha, lambda}{the elastic net mixing weight and the penalty
+weight \code{lambda.min} chosen by \code{glmnet::cv.glmnet()} on all
+records.}
+\item{cv}{the cross-validation curve of that call: \code{lambda},
+\code{cvm}, \code{cvsd}, \code{nzero}, and \code{lambda_1se}.}
+\item{beta_default, beta_glmnet}{coefficients of the \code{glmnet} fit
+at \code{lambda}, at the default tolerance and at the tight tolerance
+the vignette compares with; one per column of \link{OTTA_gex}.}
+\item{glmnet_seconds}{elapsed seconds of the tight fit.}
+\item{fit_pooled, fit_plain}{the fits in the clear, with the sums
+formed on all records at once and by adding the sites' replies:
+\code{beta}, \code{rounds}, \code{residual}, and \code{step}.}
+\item{fit_enc}{the encrypted fit, with the same four items.}
+\item{enc_seconds}{elapsed seconds of the encrypted fit.}
+\item{versions}{versions of \code{glmnet}, \code{openfhe.R} and \code{homomorpheR}
+that produced the object.}
+}
 }
 \source{
 \code{data-raw/cox_results.R}, from \code{vignettes/cox.Rmd}.
@@ -17,6 +32,8 @@ evaluation counts).
 cox_results
 }
 \description{
-Precomputed results for the \code{cox} vignette
+The centralized \code{glmnet} fit, the two fits in the clear and the
+encrypted single-decrypter fit of the study-stratified Cox elastic
+net on \link{OTTA} and \link{OTTA_gex}.
 }
 \keyword{datasets}

@@ -5,10 +5,11 @@
 \alias{cox_threshold_dp_results}
 \title{Precomputed results for the \code{cox-threshold-dp} vignette}
 \format{
-A list of the vignette's tables: \code{clean_check} (the fit at
-zero noise against \code{coxph()}), \code{bfgs_table} and \code{nm_table} (BFGS
-and Nelder-Mead fits over the noise grid), and \code{budget} (the zCDP
-privacy budget of the fits at the first three noise scales).
+A list with the vignette's tables, \code{noise_table} (the
+fixed-step fits under threshold keys over the noise grid, against
+the fit without noise of \link{cox_threshold_results}) and \code{budget} (the
+zCDP privacy budget of the fits with noise), and with
+\code{sweep_seconds} and \code{versions}.
 }
 \source{
 \code{data-raw/cox_threshold_dp_results.R}, from

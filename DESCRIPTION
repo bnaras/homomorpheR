@@ -1,19 +1,20 @@
 Package: homomorpheR
 Type: Package
 Title: Homomorphic Computations in R
-Version: 1.0
+Version: 1.1
 VignetteBuilder: knitr
 Authors@R: c(person("Balasubramanian", "Narasimhan", role=c("aut", "cre", "cph"),
 	   	   email = "naras@stat.Stanford.EDU"))
 URL: https://bnaras.github.io/homomorpheR/
 BugReports: https://github.com/bnaras/homomorpheR/issues
 Depends:
-    R (>= 3.5.0)
+    R (>= 4.0.0)
 Suggests:
     knitr,
     kableExtra,
     rmarkdown,
     survival,
+    glmnet,
     CVXR,
     tinytest
 Imports:
@@ -25,7 +26,7 @@ Imports:
     sodium
 Description: Privacy-preserving statistics across sites that never share
              their data, using fully homomorphic encryption through the
-             'openfhe.R' interface to OpenFHE (CKKS, BFV, BGV), with
+             'openfhe.R' interface to 'OpenFHE' (CKKS, BFV, BGV), with
              n-of-n threshold key generation so that no single party can
              decrypt. Ships master/worker primitives that let ordinary R
              modeling code run across sites, and a frozen implementation
@@ -37,4 +38,4 @@ LazyData: true
 LazyDataCompression: xz
 Roxygen: list(markdown = TRUE)
 Encoding: UTF-8
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.2

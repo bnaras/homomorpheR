@@ -5,10 +5,12 @@
 \alias{cox_threshold_results}
 \title{Precomputed results for the \code{cox-threshold} vignette}
 \format{
-A list with \code{coef}, \code{loglik}, and \code{counts} for the
-threshold-encrypted \code{stats4::mle()} fit, as in \link{cox_results}, and
-\code{share_check}, a logical vector recording that the master holds
-no key share and that a site holds its own.
+A list with \code{fit_enc} (\code{beta}, \code{rounds}, and \code{residual} of
+the fit under threshold keys, as in \link{cox_results}), \code{enc_seconds}
+and \code{keygen_seconds} (elapsed seconds of that fit and of key
+generation across the sites), \code{share_check} (a logical vector
+recording that the master holds no key share and that every site
+holds its own), and \code{versions}.
 }
 \source{
 \code{data-raw/cox_threshold_results.R}, from

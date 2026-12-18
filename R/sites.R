@@ -1284,13 +1284,28 @@ set_workers <- function(master, workers) {
 #'   [make_threshold_master()], which returns one already wired.
 #' @param theta the current parameter value (passed through to each
 #'   worker).
-#' @return the aggregated value, or `NA_real_` if some site found
-#'   `theta` non-evaluable.
+#' @param len the number of values each worker contributes. The default,
+#'   `1`, is a single number, such as a log-likelihood. A worker whose
+#'   `contribution_fn` returns a vector, such as a deviance followed by
+#'   its gradient, needs `len` set to the length of that vector; the
+#'   decrypted total has that many values. Passed to [decrypt()], so it
+#'   is available with a [CKKSMaster] or a [ThresholdMaster] and not
+#'   with the frozen [PaillierMaster].
+#' @return the aggregated value, a numeric vector of length `len`, or
+#'   `NA_real_` if some site found `theta` non-evaluable.
 #' @export
-master_aggregate <- function(master, theta) {
+master_aggregate <- function(master, theta, len = 1L) {
     workers <- master@state$workers
     if (is.null(workers) || length(workers) == 0)
         cli_abort("Master has no workers; call {.fun set_workers} first.")
+    if (!is.numeric(len) || length(len) != 1L || is.na(len) ||
+        len < 1 || len != round(len))
+        cli_abort("{.arg len} must be a single positive whole number.")
+    len <- as.integer(len)
+    if (len > 1L && S7_inherits(master, PaillierMaster))
+        cli_abort(c("A {.cls PaillierMaster} aggregates one value per round.",
+                    i = "Use {.fun make_ckks_master} or
+                         {.fun make_threshold_master} for vector contributions."))
 
     params        <- public_params(master)
     contributions <- vector("list", length(workers))
@@ -1318,7 +1333,8 @@ master_aggregate <- function(master, theta) {
         check_encrypted(params, ci, "aggregate", who = w@name)
         contributions[[i]] <- ci
     }
-    decrypt(master, Reduce(`+`, contributions))
+    total <- Reduce(`+`, contributions)
+    if (len == 1L) decrypt(master, total) else decrypt(master, total, len = len)
 }
 
 # ---- Print methods --------------------------------------------------------

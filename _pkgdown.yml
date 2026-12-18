@@ -36,7 +36,8 @@ articles:
   - mle
   - cox
   - cox-threshold
-  - cvxr-cox-lasso-dlbcl
+  - cox-cv
+  - cvxr-cox-enet
 
 - title: Prediction and retrieval
   contents:
@@ -73,8 +74,10 @@ navbar:
       href: articles/cox.html
     - text: Distributed Cox Regression with Threshold Key Generation
       href: articles/cox-threshold.html
-    - text: Federated Cox-Lasso via Consensus ADMM on DLBCL
-      href: articles/cvxr-cox-lasso-dlbcl.html
+    - text: Federated Cross-Validation for the Cox Elastic Net
+      href: articles/cox-cv.html
+    - text: Federated Cox Elastic Net via Consensus ADMM
+      href: articles/cvxr-cox-enet.html
     - text: ---------
     - text: Prediction and retrieval
     - text: Secure Model Inference on Encrypted Data

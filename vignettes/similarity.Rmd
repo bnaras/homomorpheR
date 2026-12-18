@@ -1245,7 +1245,7 @@ par(op)
 
 ## Related work
 
-In `cox-threshold` and `cvxr-cox-lasso-dlbcl` the aggregator sums
+In `cox-threshold` and `cvxr-cox-enet` the aggregator sums
 the sites' encrypted contributions. Here an encrypted query goes to
 every site, each site scores it, and the aggregator
 threshold-decrypts the scores. The actor functions
