@@ -183,7 +183,7 @@ logLik(fit1)
     ## 'log Lik.' -99.76641 (df=1)
 
 The CKKS-based estimate differs from the cleartext estimate `fit0` by
-1.3e-12. No site ever revealed its individual counts to any other party.
+5.1e-12. No site ever revealed its individual counts to any other party.
 
 ## Beyond MLE
 
@@ -192,7 +192,7 @@ Paillier scheme would also suffice. CKKS saves the integer encoding of
 real numbers that Paillier needs. The same holds for stratified Cox
 regression
 ([`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md)),
-where the sites’ partial log-likelihoods are summed. Multiplying
+where the sites’ deviances and their gradients are summed. Multiplying
 encrypted values is needed only when the computation itself runs on
 encrypted data, as in the sigmoid of
 [`vignette("encrypted-regression")`](https://bnaras.github.io/homomorpheR/articles/encrypted-regression.md).

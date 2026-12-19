@@ -5,10 +5,10 @@
 This vignette is a demonstration. It fits an L2-regularized logistic
 regression across \\N\\ sites by consensus ADMM under threshold FHE, the
 protocol
-[`vignette("cvxr-cox-lasso-dlbcl")`](https://bnaras.github.io/homomorpheR/articles/cvxr-cox-lasso-dlbcl.md)
-uses for the Cox lasso. Each site solves its local problem with CVXR,
-and the aggregator decrypts only the average of the sites’ encrypted
-vectors.
+[`vignette("cvxr-cox-enet")`](https://bnaras.github.io/homomorpheR/articles/cvxr-cox-enet.md)
+uses for the Cox elastic net. Each site solves its local problem with
+CVXR, and the aggregator decrypts only the average of the sites’
+encrypted vectors.
 
 ## The problem and its consensus split
 

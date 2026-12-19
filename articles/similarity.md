@@ -525,9 +525,9 @@ for (k in seq_len(n_sites)) {
 }
 ```
 
-    ##   site 1: anchor recon 2.28e+00,  ||A^T A - I||_F 9.29e-15
-    ##   site 2: anchor recon 1.72e+00,  ||A^T A - I||_F 9.69e-15
-    ##   site 3: anchor recon 3.01e+00,  ||A^T A - I||_F 9.24e-15
+    ##   site 1: anchor recon 2.28e+00,  ||A^T A - I||_F 1.04e-14
+    ##   site 2: anchor recon 1.72e+00,  ||A^T A - I||_F 8.26e-15
+    ##   site 3: anchor recon 3.01e+00,  ||A^T A - I||_F 9.87e-15
 
 ## Diagonal-encoded matrix-vector multiply
 
@@ -1052,10 +1052,10 @@ print(round(mu_scarce$tab[c("mu", "d1", "d2")], 3), row.names = FALSE)
 
     ##    mu    d1    d2
     ##   0.0 0.478 0.493
-    ##   0.1 0.495 0.497
-    ##   1.0 0.495 0.507
-    ##  10.0 0.502 0.508
-    ##   Inf 0.477 0.477
+    ##   0.1 0.507 0.505
+    ##   1.0 0.492 0.495
+    ##  10.0 0.475 0.483
+    ##   Inf 0.447 0.447
 
 Three readings come out of the sweeps. **Fidelity** (β panel): at
 \\\beta = 0\\ the drift is isometric and Procrustes, the near-orthogonal
@@ -1234,11 +1234,11 @@ par(op)
 
 ## Related work
 
-In `cox-threshold` and `cvxr-cox-lasso-dlbcl` the aggregator sums the
-sites’ encrypted contributions. Here an encrypted query goes to every
-site, each site scores it, and the aggregator threshold-decrypts the
-scores. The actor functions (`make_threshold_master`, `make_worker`,
-`encrypt`, `decrypt`) are the same.
+In `cox-threshold` and `cvxr-cox-enet` the aggregator sums the sites’
+encrypted contributions. Here an encrypted query goes to every site,
+each site scores it, and the aggregator threshold-decrypts the scores.
+The actor functions (`make_threshold_master`, `make_worker`, `encrypt`,
+`decrypt`) are the same.
 
 Zhao (2024) federates encrypted vector search across mutually
 distrusting parties. Mao et al. (2025) train retrievers by federated

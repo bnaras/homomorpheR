@@ -2,125 +2,147 @@
 
 ## Introduction
 
-The `cox` vignette fits a stratified Cox model across three sites under
-CKKS. There the master holds the secret key and decrypts the encrypted
-sum at every iteration of the optimizer, so the master must be trusted
-not to decrypt anything else, such as a single site’s contribution.
+[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md)
+fits a study-stratified Cox model with the elastic net penalty across
+the sites of the ovarian cancer data, under CKKS. There the master holds
+the secret key and decrypts the encrypted sum at every round, so it must
+be trusted not to decrypt anything else, such as a single site’s reply.
 
-In this vignette the three sites generate the CKKS key pair jointly, and
-each keeps its own share of the secret key. No single party holds the
-whole key. The master becomes an aggregator: it adds the encrypted
-contributions and collects the sites’ partial decryptions, but it cannot
-decrypt anything by itself.
+In this vignette the sites generate the CKKS key pair jointly, and each
+keeps its own share of the secret key. No single party holds the whole
+key. The master becomes an aggregator: it adds the encrypted replies and
+collects the sites’ partial decryptions, but it cannot decrypt anything
+by itself.
 
-The data and the model are the same as in
+The data, the model, the site function and the optimizer are those of
 [`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md).
 Only who can decrypt changes.
 
 ## Threat model
 
-Three sites and one untrusted aggregator:
+There are \\S\\ sites and one aggregator.
 
-- **Sites \\1, 2, 3\\** each hold private patient data and a secret key
-  share \\\mathit{sk}\_i\\. They are honest-but-curious among themselves
-  and toward the aggregator.
-- **Aggregator** holds no secret-key material. It receives the encrypted
-  contributions, adds them, and sends the sum back to the sites for
-  partial decryption. The encrypted values it handles tell it nothing on
-  their own.
+- Each site \\s\\ holds its patients’ records and a share
+  \\\mathit{sk}\_s\\ of the secret key. The sites follow the protocol,
+  but each may try to learn about the others’ data from what it
+  receives.
+- The aggregator holds no secret-key material. It receives the encrypted
+  replies, adds them, and sends the sum back to the sites for partial
+  decryption.
 
 What the aggregator sees, by stage:
 
-1.  Encrypted local contributions \\\mathit{ct}\_i =
-    E\_{\mathit{pk}\_{1..n}}(\ell_i)\\. None decryptable alone.
-2.  The encrypted sum \\\mathit{ct}\_{\text{sum}} = \boxplus_i
-    \mathit{ct}\_i\\. Not decryptable alone.
-3.  Partial decryptions \\\rho_i\\ contributed by each site. Not
-    decryptable individually.
-4.  After combining the partial decryptions, the sum \\\ell(\beta) =
-    \sum_i \ell_i\\ in the clear.
+1.  The encrypted replies \\\mathit{ct}\_s\\, one from each site. It can
+    decrypt none of them.
+2.  The encrypted sum \\\mathit{ct}\_{\text{sum}}\\. It cannot decrypt
+    this either.
+3.  A partial decryption of the sum from each site. No proper subset of
+    them gives the sum.
+4.  After it combines all \\S\\ partial decryptions, the sum in the
+    clear.
 
-Step 4 reveals \\\ell(\beta)\\ to the aggregator, which is what the
-master saw in
-[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md).
-The difference is that no single party can decrypt an individual
-contribution or any intermediate value. That takes a partial decryption
-from every site.
+Stage 4 gives the aggregator what the master saw in
+[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md):
+each gene’s sum and sum of squares over all patients, and at every round
+the deviance and its gradient summed over the sites. Decrypting a single
+site’s reply, or any other encrypted value, would take a partial
+decryption of that value from every site.
 
-## The Cox setup (same DLBCL data as `cox.Rmd`)
+## The data, the model and the code
 
 ``` r
 
-suppressPackageStartupMessages(library(survival))
 library(homomorpheR)
-data(DLBCL)
+library(survival)
+library(glmnet)
+data(OTTA)
+OTTA_gex <- otta_gex()
 
-cox_data <- split(
-  DLBCL[, c("time", "status", "GCB_sig", "LN_sig",
-            "Prolif_sig", "BMP6", "MHC2_sig", "Subgroup")],
-  DLBCL$Subgroup)
+n <- nrow(OTTA_gex)
+p <- ncol(OTTA_gex)
+site_data <- lapply(split(seq_len(n), OTTA$site), function(i)
+    list(x = OTTA_gex[i, , drop = FALSE],
+         y = Surv(OTTA$time[i], OTTA$status[i])))
+```
+
+The data are the 3,769 women with high-grade serous ovarian cancer of
+Millstein et al. (2020), from 20 contributing studies, with overall
+survival and the expression of 513 genes. The model has one baseline
+hazard per study and the elastic net penalty. The mixing weight
+\\\alpha\\, the penalty weight \\\lambda\\ chosen by cross-validation,
+and the `glmnet` fit to compare with are those of
+[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md).
+
+As in
+[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md),
+[`otta_gex()`](https://bnaras.github.io/homomorpheR/reference/otta_gex.md)
+reads the expression matrix from the deposit, and the chunks that use it
+are shown as they were run. Their results are stored in
+`cox_threshold_results` and `cox_results`.
+
+``` r
+
+data(cox_results)
+alpha <- cox_results$alpha
+lam   <- cox_results$lambda
+beta_glmnet <- cox_results$beta_glmnet
+c(alpha = alpha, lambda = lam)
+```
+
+    ##      alpha     lambda 
+    ## 0.50000000 0.02304431
+
+The site function `local_summary()` and the master’s loop `enet_fit()`
+of
+[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md)
+are installed with the package as a script.
+
+``` r
+
+source(system.file("scripts", "cox-enet.R", package = "homomorpheR"))
 ```
 
 ## The protocol
 
-**Setup** (once):
+Key generation, once:
 
-1.  Site 1 calls `key_gen(cc)` to produce its keypair \\(\mathit{pk}\_1,
+1.  The first site calls `key_gen(cc)` and obtains \\(\mathit{pk}\_1,
     \mathit{sk}\_1)\\.
-2.  Site 2 calls `multiparty_key_gen(cc, pk_1)` to produce
-    \\(\mathit{pk}\_{12}, \mathit{sk}\_2)\\.
-3.  Site 3 calls `multiparty_key_gen(cc, pk_{12})` to produce
-    \\(\mathit{pk}\_{123}, \mathit{sk}\_3)\\.
-4.  The final \\\mathit{pk}\_{123}\\ is the **joint public key**. Each
-    site keeps its own \\\mathit{sk}\_i\\.
+2.  Each later site \\s\\ calls `multiparty_key_gen(cc, pk)` with the
+    public key of its predecessor and obtains \\(\mathit{pk}\_{1..s},
+    \mathit{sk}\_s)\\.
+3.  The last public key, \\\mathit{pk}\_{1..S}\\, is the *joint public
+    key*. Each site keeps its own \\\mathit{sk}\_s\\.
 
-**Per query** (called inside the optimizer):
+At each round:
 
-1.  Each site \\i\\ computes its local Cox negative log-likelihood
-    \\\ell_i(\beta)\\ and encrypts it under the joint public key.
-2.  The aggregator sums the encrypted contributions homomorphically.
-3.  Each site partial-decrypts the sum using its own \\\mathit{sk}\_i\\.
-4.  The aggregator fuses the partials to recover \\\ell(\beta)\\.
+1.  Each site computes its reply to the query and encrypts it under the
+    joint public key.
+2.  The aggregator adds the encrypted replies.
+3.  Each site computes a partial decryption of the sum with its own
+    \\\mathit{sk}\_s\\.
+4.  The aggregator combines the partial decryptions into the sum.
 
 [`make_threshold_master()`](https://bnaras.github.io/homomorpheR/reference/make_threshold_master.md)
-runs this chain across the sites in one call and returns a
-`ThresholdMaster` holding the joint public key. Each site keeps the
-share it generated. To decrypt, the master asks every site for a partial
-decryption and combines them. This happens inside the
-[`decrypt()`](https://openfheorg.github.io/openfhe.R/reference/decrypt.html)
-method, so the
-[`master_aggregate()`](https://bnaras.github.io/homomorpheR/reference/master_aggregate.md)
-runner from `cox.Rmd` works unchanged.
+runs the key generation across the sites and returns a `ThresholdMaster`
+that holds the joint public key. The steps of a round happen inside
+[`master_aggregate()`](https://bnaras.github.io/homomorpheR/reference/master_aggregate.md),
+so the code of the fit is that of
+[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md).
 
 ## Implementation
 
-``` r
-
-cph_control <- replace(coxph.control(), "iter.max", 0)
-
-local_cox_nll <- function(data, beta) {
-    fit <- tryCatch(
-        coxph(Surv(time, status) ~ GCB_sig + LN_sig + Prolif_sig +
-                  BMP6 + MHC2_sig,
-              data    = data,
-              init    = beta,
-              control = cph_control),
-        error = function(e) NULL)
-    if (is.null(fit)) NA_real_ else -fit$loglik[1]
-}
-```
-
-The CKKS context needs the `MULTIPARTY` feature enabled so the chained
-`multiparty_key_gen()` calls work:
+The CKKS context needs the `MULTIPARTY` feature for
+`multiparty_key_gen()`:
 
 ``` r
 
 cc <- openfhe.R::fhe_context("CKKS",
-                           multiplicative_depth = 1L,
-                           scaling_mod_size     = 59L,
-                           first_mod_size       = 60L,
-                           batch_size           = 8L,
-                           features             = c(openfhe.R::Feature$MULTIPARTY))
+                             multiplicative_depth = 1L,
+                             scaling_mod_size     = 59L,
+                             first_mod_size       = 60L,
+                             batch_size           = 2048L,
+                             features             = c(openfhe.R::Feature$MULTIPARTY))
 ```
 
 The sites come first, because the joint public key is built from them.
@@ -129,132 +151,75 @@ then takes the sites and returns the master.
 
 ``` r
 
-worker_gcb <- make_worker(name = "GCB",      data = cox_data[["GCB"]],
-                          contribution_fn = local_cox_nll)
-worker_abc <- make_worker(name = "ABC",      data = cox_data[["ABC"]],
-                          contribution_fn = local_cox_nll)
-worker_t3  <- make_worker(name = "Type III", data = cox_data[["Type III"]],
-                          contribution_fn = local_cox_nll)
+workers <- lapply(names(site_data), function(s)
+    make_worker(name = s, data = site_data[[s]],
+                contribution_fn = local_summary))
 
-master <- make_threshold_master("Aggregator",
-                                crypto_context = cc,
-                                sites = list(worker_gcb, worker_abc, worker_t3))
+keygen_seconds <- system.time(
+    master <- make_threshold_master("Aggregator", crypto_context = cc,
+                                    sites = workers)
+)[["elapsed"]]
 ```
 
-The check below confirms that the master has no property holding key
-shares and that the GCB site holds its own share:
+The check below confirms that the master has no property that holds key
+shares and that every site holds its own:
 
 ``` r
 
-share_check <- c(master_holds_shares = "secret_keys" %in% names(S7::props(master)),
-                 gcb_holds_own_share = !is.null(worker_gcb@state$sk))
+share_check <- c(
+    master_holds_shares   = "secret_keys" %in% names(S7::props(master)),
+    sites_hold_own_shares = all(vapply(workers, function(w)
+                                    !is.null(w@state$sk), NA)))
 share_check
 ```
 
-    ## master_holds_shares gcb_holds_own_share 
-    ##               FALSE                TRUE
+    ##   master_holds_shares sites_hold_own_shares 
+    ##                 FALSE                  TRUE
 
-## Iterative MLE through the threshold protocol
-
-The optimizer code is the same as in `cox.Rmd`. Only the master class
-differs.
+## The fit under threshold keys
 
 ``` r
 
-library(stats4)
+encrypted_total <- function(query)
+    master_aggregate(master, query,
+                     len = if (query$kind == "moments") 2 * p + 1 else p + 1)
 
-encrypted_nLL <- function(GCB_sig, LN_sig, Prolif_sig, BMP6, MHC2_sig) {
-    master_aggregate(master, c(GCB_sig, LN_sig, Prolif_sig, BMP6, MHC2_sig))
-}
-
-fit <- mle(encrypted_nLL,
-           start   = list(GCB_sig = 0, LN_sig = 0, Prolif_sig = 0,
-                          BMP6    = 0, MHC2_sig = 0),
-           method  = "BFGS",
-           control = list(reltol = 1e-7))
-summary(fit)
-logLik(fit)
+enc_seconds <- system.time(
+    fit_enc <- enet_fit(encrypted_total, lam, alpha)
+)[["elapsed"]]
 ```
 
-    ##              Estimate Std. Error
-    ## GCB_sig    -0.2638698 0.11940447
-    ## LN_sig     -0.2543587 0.08515178
-    ## Prolif_sig  0.3031250 0.14981283
-    ## BMP6        0.3036367 0.10727837
-    ## MHC2_sig   -0.3191459 0.09412946
+## Comparison
 
-    ## 'log Lik.' -495.229022 (df=5)
-
-## Comparison with the cleartext fit
-
-As in
-[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md),
-the check is the identical [`mle()`](https://rdrr.io/r/stats4/mle.html)
-objective with the encrypted aggregation replaced by an ordinary sum of
-the three sites’ cleartext values.
+The fit to compare with runs the same loop on the sum of the sites’
+replies in the clear.
 
 ``` r
 
-library(stats4)
-
-plain_nLL <- function(GCB_sig, LN_sig, Prolif_sig, BMP6, MHC2_sig) {
-    beta <- c(GCB_sig, LN_sig, Prolif_sig, BMP6, MHC2_sig)
-    sum(vapply(cox_data, local_cox_nll, numeric(1), beta = beta))
-}
-
-fit_plain <- mle(plain_nLL,
-                 start   = list(GCB_sig = 0, LN_sig = 0, Prolif_sig = 0,
-                                BMP6    = 0, MHC2_sig = 0),
-                 method  = "BFGS",
-                 control = list(reltol = 1e-7))
+plain_total <- function(query)
+    Reduce(`+`, lapply(site_data, local_summary, query = query))
+fit_plain <- enet_fit(plain_total, lam, alpha)
 ```
 
-| Coefficient | \\\hat\beta\\, [`mle()`](https://rdrr.io/r/stats4/mle.html) threshold | \\\hat\beta\\, [`mle()`](https://rdrr.io/r/stats4/mle.html) cleartext | \\\lvert \text{difference} \rvert\\ |
-|:---|---:|---:|---:|
-| GCB_sig | -0.2638698 | -0.2638698 | \\9.43 \times 10^{-11}\\ |
-| LN_sig | -0.2543587 | -0.2543587 | \\3.09 \times 10^{-11}\\ |
-| Prolif_sig | 0.3031250 | 0.3031250 | \\4.71 \times 10^{-11}\\ |
-| BMP6 | 0.3036367 | 0.3036367 | \\1.38 \times 10^{-11}\\ |
-| MHC2_sig | -0.3191459 | -0.3191459 | \\3.39 \times 10^{-11}\\ |
+| Sum of the sites’ replies | Rounds | Genes selected | Largest \\\lvert\hat\beta - \hat\beta\_{\text{clear}}\rvert\\ | Largest \\\lvert\hat\beta - \hat\beta\_{\texttt{glmnet}}\rvert\\ |
+|:---|---:|---:|---:|---:|
+| in the clear | 1178 | 136 | \\0\\ | \\1.9 \times 10^{-5}\\ |
+| encrypted, the master holds the key | 1178 | 136 | \\6.6 \times 10^{-14}\\ | \\1.9 \times 10^{-5}\\ |
+| encrypted, the sites hold key shares | 1178 | 136 | \\7.6 \times 10^{-14}\\ | \\1.9 \times 10^{-5}\\ |
 
-Threshold-CKKS DLBCL Cox against the same objective evaluated in the
-clear. {.table .table .table-striped .table-condensed
-style="margin-left: auto; margin-right: auto;"}
+The elastic net fit on the ovarian cancer data with the sites’ replies
+added in the clear, under one key held by the master (from
+`vignette(“cox”)`), and under threshold keys, against the fit in the
+clear and against the tight `glmnet` fit. {.table .table .table-striped
+.table-condensed style="margin-left: auto; margin-right: auto;"}
 
-The threshold fit agrees with the cleartext fit to within 9.43e-11 in
-every coefficient.
+The three fits take the same number of rounds and select the genes that
+`glmnet` selects. Key generation across the 20 sites took 0.032 seconds.
+The fit under threshold keys took 170 seconds, or 0.14 seconds per
+round; with one key held by the master it took 90 seconds.
 
-## Discussion
+## References
 
-1.  **No single party holds the decryption key.** Each site generated
-    its own share and kept it; the master holds only the joint public
-    key, and has no property in which a share could sit. Encrypted
-    intermediate values are undecryptable by any single party in the
-    system, the aggregator included.
-2.  **The fit does not change.** The coefficients agree with the
-    cleartext fit of the same objective to CKKS precision.
-3.  **Same optimizer, same callback shape, same code structure.**
-    Compared to `cox.Rmd` only the setup changed: the workers are built
-    first and handed to
-    [`make_threshold_master()`](https://bnaras.github.io/homomorpheR/reference/make_threshold_master.md)
-    instead of being wired to a
-    [`make_ckks_master()`](https://bnaras.github.io/homomorpheR/reference/make_ckks_master.md)
-    afterwards, because the joint key cannot exist before the sites do.
-    The optimizer sees nothing different.
-
-## Limitations
-
-- **The aggregator sees \\\ell(\beta)\\ at every iteration.** That is
-  the function value [`mle()`](https://rdrr.io/r/stats4/mle.html) asks
-  for. The individual site contributions stay hidden. Hiding
-  \\\ell(\beta)\\ as well would require running the optimizer on
-  encrypted values, which is possible but considerably more complex.
-- **Honest-but-curious is the trust model.** Sites are assumed to follow
-  the protocol. A malicious site could submit a corrupted partial
-  decryption to break the fit; detecting this requires additional
-  protocol machinery (commitments, zero-knowledge proofs) that this
-  vignette does not implement.
-- **Output privacy is unchanged.** The released coefficients
-  \\\hat\beta\\ are the same as the cleartext fit. Output-level attacks
-  (membership inference, model inversion) remain in scope and motivate
-  the differential-privacy demonstrations elsewhere in the package.
+Millstein, Joshua et al. 2020. “Prognostic Gene Expression Signature for
+High-Grade Serous Ovarian Cancer.” *Annals of Oncology* 31 (9): 1240–50.
+<https://doi.org/10.1016/j.annonc.2020.05.019>.

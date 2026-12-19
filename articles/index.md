@@ -21,8 +21,10 @@
   Regression](https://bnaras.github.io/homomorpheR/articles/cox.md):
 - [Distributed Cox Regression with Threshold Key
   Generation](https://bnaras.github.io/homomorpheR/articles/cox-threshold.md):
-- [Federated Cox-Lasso via Consensus ADMM on
-  DLBCL](https://bnaras.github.io/homomorpheR/articles/cvxr-cox-lasso-dlbcl.md):
+- [Federated Cross-Validation for the Cox Elastic
+  Net](https://bnaras.github.io/homomorpheR/articles/cox-cv.md):
+- [Federated Cox Elastic Net via Consensus
+  ADMM](https://bnaras.github.io/homomorpheR/articles/cvxr-cox-enet.md):
 
 ### Prediction and retrieval
 

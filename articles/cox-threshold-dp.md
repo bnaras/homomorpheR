@@ -4,18 +4,16 @@
 
 This vignette is a demonstration. The previous
 [`vignette("cox-threshold")`](https://bnaras.github.io/homomorpheR/articles/cox-threshold.md)
-fits the Cox model under threshold FHE: the fit matches the cleartext
-fit, no single party can decrypt, and the aggregator sees only the joint
-log-likelihood \\\ell(\beta)\\ at each optimizer query.
+fits the Cox elastic net under threshold FHE: the fit matches the
+cleartext fit, no single party can decrypt, and the aggregator sees only
+the deviance and its gradient, summed over the sites, at each round.
 
 Here we ask what happens if each site also adds Gaussian noise of the
 kind an *output differential privacy* mechanism uses. The sensitivity
 \\\Delta = 1\\ below is a placeholder, so the \\\varepsilon\\ values are
 not a privacy guarantee. Adding the noise takes one extra
 [`rnorm()`](https://rdrr.io/r/stats/Normal.html) call per site per
-query. With the optimizers used here, the fits are poor at any noise
-level that gives a small \\\varepsilon\\. The vignette runs the fits and
-reports the numbers.
+query. The vignette runs the fits and reports the numbers.
 
 ## A brief output-DP primer
 
@@ -26,7 +24,9 @@ largest change \\f\\ can undergo when one record is added or removed) is
 \\\Delta\\, then for any \\\varepsilon \in (0, 1)\\ and \\\delta \> 0\\,
 choosing \\\sigma \geq \Delta \sqrt{2\ln(1.25/\delta)}/\varepsilon\\
 makes a single release of \\\tilde f\\ satisfy \\(\varepsilon, \delta)\\
-differential privacy.
+differential privacy. For a query that returns a vector, the noise is
+added to every coordinate and \\\Delta\\ is the sensitivity in Euclidean
+norm.
 
 The optimizer issues many queries, so the per-query budget composes. We
 use *zCDP composition* (Bun and Steinke 2016): the Gaussian mechanism is
@@ -39,42 +39,96 @@ linearly to \\T \cdot \rho\\ in zCDP units; and that converts to
 
 The setup is identical to
 [`vignette("cox-threshold")`](https://bnaras.github.io/homomorpheR/articles/cox-threshold.md),
-except each site adds an independent Gaussian noise term to its local
-contribution before encryption. Since variances of independent normals
-add, the decrypted total is \\\ell(\beta) + \mathcal{N}(0, \sigma^2)\\
-when each site adds \\\mathcal{N}(0, \sigma^2/N)\\.
+except each site adds an independent Gaussian noise term to each of the
+\\p + 1\\ numbers of its reply, the deviance and its gradient, before
+encryption. Since variances of independent normals add, each number of
+the decrypted total carries \\\mathcal{N}(0, \sigma^2)\\ noise when each
+of the \\N\\ sites adds \\\mathcal{N}(0, \sigma^2/N)\\. The reply to the
+moments query, which is made once, is left as it is.
 
-## The Cox setup (same DLBCL data as the other Cox vignettes)
+## The setup (same data as the other Cox vignettes)
 
 ``` r
 
-suppressPackageStartupMessages(library(survival))
 library(homomorpheR)
-library(stats4)
-data(DLBCL)
+library(survival)
+library(glmnet)
+data(OTTA)
+OTTA_gex <- otta_gex()
+data(cox_results)
+data(cox_threshold_results)
 
-cox_data <- split(
-  DLBCL[, c("time", "status", "GCB_sig", "LN_sig",
-            "Prolif_sig", "BMP6", "MHC2_sig", "Subgroup")],
-  DLBCL$Subgroup)
+n <- nrow(OTTA_gex)
+p <- ncol(OTTA_gex)
+site_data <- lapply(split(seq_len(n), OTTA$site), function(i)
+    list(x = OTTA_gex[i, , drop = FALSE],
+         y = Surv(OTTA$time[i], OTTA$status[i])))
+n_sites <- length(site_data)
 
-agg_model <- coxph(Surv(time, status) ~ GCB_sig + LN_sig +
-                       Prolif_sig + BMP6 + MHC2_sig +
-                       strata(Subgroup),
-                   data = DLBCL)
-agg_coef <- coef(agg_model)
+alpha <- cox_results$alpha
+lam   <- cox_results$lambda
+source(system.file("scripts", "cox-enet.R", package = "homomorpheR"))
+```
 
-cph_control <- replace(coxph.control(), "iter.max", 0)
+The data are the 3,769 women with high-grade serous ovarian cancer of
+Millstein et al. (2020), from 20 contributing studies, with overall
+survival and the expression of 513 genes. As in
+[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md),
+[`otta_gex()`](https://bnaras.github.io/homomorpheR/reference/otta_gex.md)
+reads the expression matrix from the deposit, and the chunks that use it
+are shown as they were run. Their results are stored in
+`cox_threshold_dp_results`.
 
-local_cox_nll <- function(data, beta) {
-    fit <- tryCatch(
-        coxph(Surv(time, status) ~ GCB_sig + LN_sig + Prolif_sig +
-                  BMP6 + MHC2_sig,
-              data    = data,
-              init    = beta,
-              control = cph_control),
-        error = function(e) NULL)
-    if (is.null(fit)) NA_real_ else -fit$loglik[1]
+The model, \\\alpha\\, \\\lambda\\, and the site function
+`local_summary()` are those of
+[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md).
+The fit to compare with is the fit of
+[`vignette("cox-threshold")`](https://bnaras.github.io/homomorpheR/articles/cox-threshold.md),
+without noise:
+
+``` r
+
+fit_ref <- cox_threshold_results$fit_enc
+c(rounds = fit_ref$rounds, step = fit_ref$step,
+  genes = sum(fit_ref$beta != 0))
+```
+
+    ##    rounds      step     genes 
+    ## 1.178e+03 3.125e-02 1.360e+02
+
+## The loop at a fixed step
+
+The loop of
+[`vignette("cox")`](https://bnaras.github.io/homomorpheR/articles/cox.md)
+uses the deviance to choose its step size and to decide when to stop. A
+noisy deviance cannot decide either. So the loop below takes the step
+size and the number of rounds from the fit without noise, and uses the
+gradient only.
+
+``` r
+
+enet_fit_fixed <- function(total, lambda, alpha, step, rounds) {
+    m <- total(list(kind = "moments"))
+    p <- (length(m) - 1) / 2
+    n <- m[1]
+    sigma <- sqrt(m[p + 1 + seq_len(p)] / n - (m[1 + seq_len(p)] / n)^2)
+    gradient <- function(gamma)
+        total(list(kind = "deviance", beta = gamma / sigma))[-1] / (2 * n * sigma)
+
+    x <- numeric(p); v <- x; theta <- 1
+    for (r in seq_len(rounds)) {
+        x_new <- soft(v - step * gradient(v), step, lambda, alpha)
+        if (sum((v - x_new) * (x_new - x)) > 0) {        # restart
+            theta <- 1
+            v <- x_new
+        } else {                                         # accelerate
+            theta_new <- (1 + sqrt(1 + 4 * theta^2)) / 2
+            v <- x_new + ((theta - 1) / theta_new) * (x_new - x)
+            theta <- theta_new
+        }
+        x <- x_new
+    }
+    list(beta = x / sigma, rounds = rounds)
 }
 ```
 
@@ -82,187 +136,117 @@ local_cox_nll <- function(data, beta) {
 
 The threshold setup is also the same as in `cox-threshold`. The only
 change is in each worker’s `contribution_fn`: it adds an independent
-\\\mathcal{N}(0, \sigma^2/N)\\ draw to its local nLL before returning
-it. The noisy value is then encrypted as usual.
+\\\mathcal{N}(0, \sigma^2/N)\\ draw to each number of its deviance reply
+before returning it. The noisy values are then encrypted as usual.
 
 ``` r
 
 cc <- openfhe.R::fhe_context("CKKS",
-                           multiplicative_depth = 1L,
-                           scaling_mod_size     = 59L,
-                           first_mod_size       = 60L,
-                           batch_size           = 8L,
-                           features             = c(openfhe.R::Feature$MULTIPARTY))
-
-n_sites <- length(cox_data)
+                             multiplicative_depth = 1L,
+                             scaling_mod_size     = 59L,
+                             first_mod_size       = 60L,
+                             batch_size           = 2048L,
+                             features             = c(openfhe.R::Feature$MULTIPARTY))
 
 build_dp_workers <- function(sigma) {
-    lapply(names(cox_data), function(nm) {
+    lapply(names(site_data), function(nm) {
         make_worker(
             nm,
-            data     = cox_data[[nm]],
-            contribution_fn = function(data, beta) {
-                nll <- local_cox_nll(data, beta)
-                if (is.na(nll)) return(NA_real_)
-                nll + rnorm(1L, mean = 0, sd = sigma / sqrt(n_sites))
+            data     = site_data[[nm]],
+            contribution_fn = function(data, query) {
+                value <- local_summary(data, query)
+                if (query$kind == "deviance")
+                    value <- value + rnorm(length(value), mean = 0,
+                                           sd = sigma / sqrt(n_sites))
+                value
             })
     })
 }
 
-fit_at_sigma <- function(sigma, method = "BFGS", seed = 1L) {
+fit_at_sigma <- function(sigma, seed = 1L) {
     set.seed(seed)   # stabilize the DP-noise draws across runs
     workers <- build_dp_workers(sigma)
     master  <- make_threshold_master("Aggregator",
                                      crypto_context = cc,
                                      sites          = workers)
-    ## Every call is one decrypted release, including the calls optim()
-    ## makes for finite-difference gradients and mle() for the Hessian.
-    n_queries <- 0L
-    dp_nLL <- function(GCB_sig, LN_sig, Prolif_sig, BMP6, MHC2_sig) {
-        n_queries <<- n_queries + 1L
-        master_aggregate(master, c(GCB_sig, LN_sig, Prolif_sig, BMP6, MHC2_sig))
-    }
-    fit <- stats4::mle(dp_nLL,
-                       start   = list(GCB_sig = 0, LN_sig = 0, Prolif_sig = 0,
-                                      BMP6    = 0, MHC2_sig = 0),
-                       method  = method,
-                       control = list(reltol = 1e-7))
-    list(fit = fit, n_queries = n_queries)
+    ## Every round is one decrypted release of p + 1 numbers.
+    total <- function(query)
+        master_aggregate(master, query,
+                         len = if (query$kind == "moments") 2 * p + 1 else p + 1)
+    enet_fit_fixed(total, lam, alpha,
+                   step = fit_ref$step, rounds = fit_ref$rounds)
 }
 ```
 
-## Mechanical correctness: \\\sigma = 0\\ reproduces `cox-threshold`
-
-When the noise is zero the protocol reduces to the lossless threshold
-protocol. The fitted coefficients match
-[`coxph()`](https://rdrr.io/pkg/survival/man/coxph.html) to
-threshold-CKKS precision.
-
-``` r
-
-fit_clean <- fit_at_sigma(0)$fit
-clean_check <- data.frame(
-    coefficient = names(agg_coef),
-    cleartext   = unname(agg_coef),
-    protocol    = unname(coef(fit_clean)[names(agg_coef)]),
-    abs_diff    = abs(unname(coef(fit_clean)[names(agg_coef)] - agg_coef))
-)
-show_clean(clean_check)
-```
-
-| Coefficient | \\\hat\beta\\, [`coxph()`](https://rdrr.io/pkg/survival/man/coxph.html) | \\\hat\beta\\, protocol at \\\sigma = 0\\ | \\\lvert \text{difference} \rvert\\ |
-|:---|---:|---:|---:|
-| GCB_sig | -0.2638716 | -0.2638698 | \\1.822 \times 10^{-6}\\ |
-| LN_sig | -0.2543592 | -0.2543587 | \\5.338 \times 10^{-7}\\ |
-| Prolif_sig | 0.3031258 | 0.3031250 | \\7.481 \times 10^{-7}\\ |
-| BMP6 | 0.3036375 | 0.3036367 | \\7.937 \times 10^{-7}\\ |
-| MHC2_sig | -0.3191467 | -0.3191459 | \\8.417 \times 10^{-7}\\ |
-
-Threshold-DP protocol at \\\sigma = 0\\ vs cleartext
-[`coxph()`](https://rdrr.io/pkg/survival/man/coxph.html) {.table .table
-.table-striped .table-condensed
-style="margin-left: auto; margin-right: auto;"}
-
-The maximum absolute coefficient difference at \\\sigma = 0\\ is
-1.82 × 10⁻⁶. So any deviation from
-[`coxph()`](https://rdrr.io/pkg/survival/man/coxph.html) below comes
-from the noise.
-
 ## Increasing noise: where does it break?
 
-We sweep \\\sigma\\ across five orders of magnitude. Each fit is one
-full BFGS run over the threshold-DP encrypted nLL. BFGS estimates the
-gradient by finite differences of these nLL values.
+We sweep \\\sigma\\ across five orders of magnitude, after a fit at
+\\\sigma = 0\\, which checks the fixed-step loop against the fit of
+[`vignette("cox-threshold")`](https://bnaras.github.io/homomorpheR/articles/cox-threshold.md).
+Each fit is one full run of the loop under threshold keys.
 
 ``` r
 
-sigma_grid <- c(1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1)
+sigma_grid <- c(0, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1)
 
 sweep_table <- function(fits) data.frame(
     sigma        = sigma_grid,
-    n_queries    = sapply(fits, `[[`, "n_queries"),
-    GCB_sig      = sapply(fits, function(f) coef(f$fit)[["GCB_sig"]]),
-    LN_sig       = sapply(fits, function(f) coef(f$fit)[["LN_sig"]]),
-    Prolif_sig   = sapply(fits, function(f) coef(f$fit)[["Prolif_sig"]]),
-    BMP6         = sapply(fits, function(f) coef(f$fit)[["BMP6"]]),
-    MHC2_sig     = sapply(fits, function(f) coef(f$fit)[["MHC2_sig"]]),
+    rounds       = sapply(fits, `[[`, "rounds"),
+    genes        = sapply(fits, function(f) sum(f$beta != 0)),
+    genes_differ = sapply(fits, function(f)
+        sum((f$beta != 0) != (fit_ref$beta != 0))),
     max_abs_diff = sapply(fits, function(f)
-        max(abs(coef(f$fit) - agg_coef[names(coef(f$fit))]))))
+        max(abs(f$beta - fit_ref$beta))))
 
-fits_bfgs  <- lapply(sigma_grid, fit_at_sigma, method = "BFGS")
-bfgs_table <- sweep_table(fits_bfgs)
-show_sweep(bfgs_table, "BFGS")
+sweep_seconds <- system.time(
+    fits <- lapply(sigma_grid, fit_at_sigma)
+)[["elapsed"]]
+noise_table <- sweep_table(fits)
+show_sweep(noise_table)
 ```
 
-| \\\sigma\\ | Queries | GCB_sig | LN_sig | Prolif_sig | BMP6 | MHC2_sig | \\\max_j \lvert \hat\beta_j - \hat\beta_j^{\text{coxph}} \rvert\\ |
-|:---|---:|---:|---:|---:|---:|---:|---:|
-| \\10^{-5}\\ | 225 | -0.263927 | -0.254319 | 0.303222 | 0.303581 | -0.319180 | 0.000096 |
-| \\10^{-4}\\ | 221 | -0.263711 | -0.254310 | 0.301416 | 0.304232 | -0.320419 | 0.001710 |
-| \\10^{-3}\\ | 385 | -0.255596 | -0.257797 | 0.284336 | 0.305723 | -0.320768 | 0.018790 |
-| \\10^{-2}\\ | 640 | -0.261541 | -0.246078 | 0.296769 | 0.311191 | -0.310249 | 0.008897 |
-| \\10^{-1}\\ | 397 | -0.475716 | -0.276219 | 0.506100 | 0.381061 | -0.188904 | 0.211845 |
-| \\1\\ | 250 | -0.133843 | -0.389685 | 0.034282 | -0.045055 | -0.336133 | 0.348692 |
+| \\\sigma\\ | Rounds | Genes selected | Genes selected in one fit only | \\\max_j \lvert \hat\beta_j - \hat\beta_j^{\text{no noise}} \rvert\\ |
+|:---|---:|---:|---:|---:|
+| \\0\\ | 1178 | 136 | 0 | \\9.23 \times 10^{-9}\\ |
+| \\10^{-5}\\ | 1178 | 136 | 0 | \\1.08 \times 10^{-8}\\ |
+| \\10^{-4}\\ | 1178 | 136 | 0 | \\5.65 \times 10^{-8}\\ |
+| \\10^{-3}\\ | 1178 | 136 | 0 | \\5.42 \times 10^{-7}\\ |
+| \\10^{-2}\\ | 1178 | 136 | 0 | \\5.39 \times 10^{-6}\\ |
+| \\10^{-1}\\ | 1178 | 136 | 0 | \\5.39 \times 10^{-5}\\ |
+| \\1\\ | 1178 | 141 | 5 | \\5.39 \times 10^{-4}\\ |
 
-BFGS over the threshold-DP nLL at 6 values of \\\sigma\\ {.table .table
+The fixed-step fit under threshold keys at 7 values of \\\sigma\\,
+against the fit of `vignette(“cox-threshold”)` {.table .table
 .table-striped .table-condensed
-style="margin-left: auto; margin-right: auto;"}
-
-## Nelder–Mead at the same noise scales
-
-The same sweep with Nelder–Mead.
-
-``` r
-
-fits_nm  <- lapply(sigma_grid, fit_at_sigma, method = "Nelder-Mead")
-nm_table <- sweep_table(fits_nm)
-show_sweep(nm_table, "Nelder–Mead")
-```
-
-| \\\sigma\\ | Queries | GCB_sig | LN_sig | Prolif_sig | BMP6 | MHC2_sig | \\\max_j \lvert \hat\beta_j - \hat\beta_j^{\text{coxph}} \rvert\\ |
-|:---|---:|---:|---:|---:|---:|---:|---:|
-| \\10^{-5}\\ | 304 | -0.263636 | -0.254196 | 0.302993 | 0.303441 | -0.319003 | 0.000235 |
-| \\10^{-4}\\ | 603 | -0.260936 | -0.254388 | 0.300052 | 0.307205 | -0.321379 | 0.003568 |
-| \\10^{-3}\\ | 603 | -0.248410 | -0.247910 | 0.338068 | 0.311995 | -0.313197 | 0.034942 |
-| \\10^{-2}\\ | 603 | -0.251861 | -0.244768 | 0.344645 | 0.315905 | -0.313427 | 0.041519 |
-| \\10^{-1}\\ | 603 | -0.248230 | -0.255815 | 0.352342 | 0.309011 | -0.330805 | 0.049217 |
-| \\1\\ | 603 | -0.046219 | -0.169005 | 0.048707 | 0.472601 | -0.343019 | 0.254419 |
-
-Nelder–Mead over the threshold-DP nLL at 6 values of \\\sigma\\ {.table
-.table .table-striped .table-condensed
 style="margin-left: auto; margin-right: auto;"}
 
 Fidelity decays as \\\sigma\\ grows.
 
 ## Privacy budget
 
-For the fits at the first three values of \\\sigma\\, with sensitivity
-\\\Delta = 1\\ (placeholder) and target \\\delta = 10^{-5}\\, zCDP
-composition gives:
+For the fits with noise, with sensitivity \\\Delta = 1\\ (placeholder)
+and target \\\delta = 10^{-5}\\, zCDP composition gives:
 
 ``` r
 
 zcdp_to_eps <- function(rho, delta = 1e-5) rho + 2 * sqrt(rho * log(1 / delta))
 
-budget_rows <- function(optimizer, tab) data.frame(
-    optimizer = optimizer,
-    sigma     = tab$sigma[1:3],
-    n_queries = tab$n_queries[1:3])
-budget <- rbind(budget_rows("BFGS", bfgs_table),
-                budget_rows("Nelder–Mead", nm_table))
-budget$rho_per_query              <- (1 / budget$sigma)^2 / 2
-budget$rho_total                  <- budget$n_queries * budget$rho_per_query
+budget <- data.frame(sigma  = noise_table$sigma[-1],
+                     rounds = noise_table$rounds[-1])
+budget$rho_per_round               <- (1 / budget$sigma)^2 / 2
+budget$rho_total                   <- budget$rounds * budget$rho_per_round
 budget$epsilon_at_delta_1e_minus_5 <- zcdp_to_eps(budget$rho_total)
 show_budget(budget)
 ```
 
-| Optimizer | \\\sigma\\ | Queries \\k\\ | \\\rho\\ per query | \\\rho\_{\text{total}} = k\rho\\ | \\\varepsilon\\ at \\\delta = 10^{-5}\\ |
-|:---|---:|---:|---:|---:|---:|
-| BFGS | \\10^{-5}\\ | 225 | \\5 \times 10^{9}\\ | \\1.125 \times 10^{12}\\ | \\1.125 \times 10^{12}\\ |
-| BFGS | \\10^{-4}\\ | 221 | \\5 \times 10^{7}\\ | \\1.105 \times 10^{10}\\ | \\1.105 \times 10^{10}\\ |
-| BFGS | \\10^{-3}\\ | 385 | \\5 \times 10^{5}\\ | \\1.925 \times 10^{8}\\ | \\1.926 \times 10^{8}\\ |
-| Nelder–Mead | \\10^{-5}\\ | 304 | \\5 \times 10^{9}\\ | \\1.52 \times 10^{12}\\ | \\1.52 \times 10^{12}\\ |
-| Nelder–Mead | \\10^{-4}\\ | 603 | \\5 \times 10^{7}\\ | \\3.015 \times 10^{10}\\ | \\3.015 \times 10^{10}\\ |
-| Nelder–Mead | \\10^{-3}\\ | 603 | \\5 \times 10^{5}\\ | \\3.015 \times 10^{8}\\ | \\3.016 \times 10^{8}\\ |
+| \\\sigma\\ | Rounds \\k\\ | \\\rho\\ per round | \\\rho\_{\text{total}} = k\rho\\ | \\\varepsilon\\ at \\\delta = 10^{-5}\\ |
+|:---|---:|---:|---:|---:|
+| \\10^{-5}\\ | 1178 | \\5 \times 10^{9}\\ | \\5.89 \times 10^{12}\\ | \\5.89 \times 10^{12}\\ |
+| \\10^{-4}\\ | 1178 | \\5 \times 10^{7}\\ | \\5.89 \times 10^{10}\\ | \\5.89 \times 10^{10}\\ |
+| \\10^{-3}\\ | 1178 | \\5 \times 10^{5}\\ | \\5.89 \times 10^{8}\\ | \\5.89 \times 10^{8}\\ |
+| \\10^{-2}\\ | 1178 | \\5000\\ | \\5.89 \times 10^{6}\\ | \\5.91 \times 10^{6}\\ |
+| \\10^{-1}\\ | 1178 | \\50\\ | \\5.89 \times 10^{4}\\ | \\6.05 \times 10^{4}\\ |
+| \\1\\ | 1178 | \\0.5\\ | \\589\\ | \\754\\ |
 
 zCDP composition; sensitivity \\\Delta = 1\\, target \\\delta =
 10^{-5}\\ {.table .table .table-striped .table-condensed
@@ -285,3 +269,7 @@ Conference (TCC)*, 635–58.
 Dwork, Cynthia, and Aaron Roth. 2014. *The Algorithmic Foundations of
 Differential Privacy*. Foundations and Trends in Theoretical Computer
 Science 9(3–4). Now Publishers. <https://doi.org/10.1561/0400000042>.
+
+Millstein, Joshua et al. 2020. “Prognostic Gene Expression Signature for
+High-Grade Serous Ovarian Cancer.” *Annals of Oncology* 31 (9): 1240–50.
+<https://doi.org/10.1016/j.annonc.2020.05.019>.

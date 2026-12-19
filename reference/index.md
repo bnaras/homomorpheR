@@ -5,12 +5,6 @@
 - [`CKKSMaster()`](https://bnaras.github.io/homomorpheR/reference/CKKSMaster.md)
   : CKKS-backed master
 
-- [`DLBCL`](https://bnaras.github.io/homomorpheR/reference/DLBCL.md) :
-  Diffuse Large B-cell Lymphoma Cohort (Rosenwald et al. 2002)
-
-- [`DLBCL_gex`](https://bnaras.github.io/homomorpheR/reference/DLBCL_gex.md)
-  : DLBCL Lymphochip gene-expression matrix
-
 - [`LocalSite()`](https://bnaras.github.io/homomorpheR/reference/LocalSite.md)
   :
 
@@ -21,6 +15,9 @@
 
 - [`NCParty()`](https://bnaras.github.io/homomorpheR/reference/NCParty.md)
   : A non-cooperating party
+
+- [`OTTA`](https://bnaras.github.io/homomorpheR/reference/OTTA.md) :
+  High-Grade Serous Ovarian Cancer Cohort (Millstein et al. 2020)
 
 - [`OpenFHEParams()`](https://bnaras.github.io/homomorpheR/reference/OpenFHEParams.md)
   :
@@ -72,6 +69,11 @@
 - [`contribute()`](https://bnaras.github.io/homomorpheR/reference/contribute.md)
   : A site's encrypted contribution at a parameter value
 
+- [`cox_cv_results`](https://bnaras.github.io/homomorpheR/reference/cox_cv_results.md)
+  :
+
+  Precomputed results for the `cox-cv` vignette
+
 - [`cox_results`](https://bnaras.github.io/homomorpheR/reference/cox_results.md)
   :
 
@@ -93,7 +95,7 @@
   Precomputed results for the `cvxr-consensus-admm-dp` vignette
 
 - [`cvxr_consensus`](https://bnaras.github.io/homomorpheR/reference/cvxr_consensus.md)
-  : Precomputed encrypted Cox-lasso consensus-ADMM results
+  : Precomputed encrypted Cox elastic net consensus-ADMM results
 
 - [`encrypt_real()`](https://bnaras.github.io/homomorpheR/reference/encrypt_real.md)
   : Encrypt a real number under a Paillier public key
@@ -128,6 +130,9 @@
 
 - [`master_aggregate()`](https://bnaras.github.io/homomorpheR/reference/master_aggregate.md)
   : Run one round of the master/worker protocol
+
+- [`otta_gex()`](https://bnaras.github.io/homomorpheR/reference/otta_gex.md)
+  : Gene-expression matrix of the OTTA ovarian cancer cohort
 
 - [`paillier_keypair()`](https://bnaras.github.io/homomorpheR/reference/paillier_keypair.md)
   : Generate a new Paillier key pair

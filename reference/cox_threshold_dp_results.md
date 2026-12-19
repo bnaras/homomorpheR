@@ -10,10 +10,12 @@ cox_threshold_dp_results
 
 ## Format
 
-A list of the vignette's tables: `clean_check` (the fit at zero noise
-against `coxph()`), `bfgs_table` and `nm_table` (BFGS and Nelder-Mead
-fits over the noise grid), and `budget` (the zCDP privacy budget of the
-fits at the first three noise scales).
+A list with the vignette's tables, `noise_table` (the fixed-step fits
+under threshold keys over the noise grid, against the fit without noise
+of
+[cox_threshold_results](https://bnaras.github.io/homomorpheR/reference/cox_threshold_results.md))
+and `budget` (the zCDP privacy budget of the fits with noise), and with
+`sweep_seconds` and `versions`.
 
 ## Source
 

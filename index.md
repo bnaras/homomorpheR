@@ -6,10 +6,10 @@ through the `openfhe.R` interface to OpenFHE — CKKS for real-valued
 arithmetic, BFV and BGV for exact integers — with *n*-of-*n* threshold
 key generation so that no single party can decrypt. On top of these it
 ships master/worker primitives that let ordinary R modeling code —
-[`stats4::mle()`](https://rdrr.io/r/stats4/mle.html), stratified
-[`survival::coxph()`](https://rdrr.io/pkg/survival/man/coxph.html),
-convex programs via `CVXR` — run across sites. A frozen implementation
-of the Paillier additive scheme is kept for backward compatibility.
+[`stats4::mle()`](https://rdrr.io/r/stats4/mle.html), the Cox deviance
+functions of `glmnet`, convex programs via `CVXR` — run across sites. A
+frozen implementation of the Paillier additive scheme is kept for
+backward compatibility.
 
 Install the released version from CRAN as usual, and development
 versions via
@@ -19,12 +19,12 @@ versions via
 remotes::install_github("bnaras/homomorpheR")
 ```
 
-The `cox` and `cvxr` vignettes also use `survival` and `CVXR`, which are
-suggested rather than imported:
+The `cox` and `cvxr` vignettes also use `survival`, `glmnet` and `CVXR`,
+which are suggested rather than imported:
 
 ``` r
 
-install.packages(c("survival", "CVXR"))
+install.packages(c("survival", "glmnet", "CVXR"))
 ```
 
 The vignettes build up from a gentle introduction to complete
@@ -43,12 +43,15 @@ distributed protocols:
 
 **Distributed statistical modeling under FHE**
 
-- `cox` — stratified Cox regression distributed across sites under CKKS.
+- `cox` — stratified Cox regression with the elastic net penalty,
+  distributed across the 20 studies of an ovarian cancer gene-expression
+  data set, under CKKS.
 - `cox-threshold` — the same fit under *n*-of-*n* threshold key
   generation, so no single party can decrypt.
-- `cvxr-cox-lasso-dlbcl` — a Cox-lasso fit by consensus ADMM, with
-  `CVXR` at each site, under threshold FHE on the DLBCL gene-expression
-  data.
+- `cox-cv` — the cross-validation that chooses the penalty weight,
+  carried out across the sites under threshold keys.
+- `cvxr-cox-enet` — the same model fitted by consensus ADMM, with `CVXR`
+  at each site, under threshold FHE.
 - `secure-inference` — two-party encrypted prediction.
 - `encrypted-regression` — logistic regression on encrypted data via a
   Chebyshev sigmoid approximation.

@@ -1,5 +1,46 @@
 # Changelog
 
+## Version 1.1
+
+### Data
+
+- New `OTTA` (3769 women with high-grade serous ovarian cancer:
+  survival, contributing study, clinical variables), from the public
+  deposit GSE132342 of Millstein et al. (2020). The 20 contributing
+  studies are the sites of the Cox vignettes.
+- New
+  [`otta_gex()`](https://bnaras.github.io/homomorpheR/reference/otta_gex.md)
+  returns the 3769 x 513 gene expression matrix of the same deposit. The
+  matrix is about 12 MB and is not in the package: on first use the
+  function downloads the deposit’s series matrix file from NCBI GEO,
+  reads the matrix from it, and keeps a copy. It needs R 4.0.0 or later,
+  which the package now requires.
+- `DLBCL` and `DLBCL_gex` are removed.
+- New `cox_cv_results`; `cox_results`, `cox_threshold_results`,
+  `cox_threshold_dp_results` and `cvxr_consensus` have new contents.
+
+### Multi-party actors
+
+- [`master_aggregate()`](https://bnaras.github.io/homomorpheR/reference/master_aggregate.md)
+  gains a `len` argument, for sites that contribute a vector, such as a
+  deviance followed by its gradient.
+
+### Vignettes
+
+- `cox` and `cox-threshold` now fit a study-stratified Cox model with
+  the elastic net penalty on all 513 genes of
+  [`otta_gex()`](https://bnaras.github.io/homomorpheR/reference/otta_gex.md),
+  and compare the encrypted fits with `glmnet`.
+- New `cox-cv`: the cross-validation that chooses the penalty weight,
+  across the sites under threshold keys.
+- `cvxr-cox-lasso-dlbcl` is replaced by `cvxr-cox-enet`, which fits the
+  same model by consensus ADMM with `CVXR` at each site.
+- `cox-threshold-dp` adds Gaussian noise to the same fit.
+- `inst/scripts/cox-enet.R` holds the site function and the master’s
+  loop of the `cox` vignette, for the other Cox vignettes.
+  `inst/scripts/cox.R`, `cox-threshold.R` and `cox-cv.R` hold the code
+  chunks of the three vignettes.
+
 ## Version 1.0
 
 CRAN release: 2026-10-03

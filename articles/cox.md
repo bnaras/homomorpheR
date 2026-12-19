@@ -2,302 +2,405 @@
 
 ## The statistical problem
 
-The Cox proportional hazards model is widely used in medical statistics.
-Given covariates \\x_i\\ for subject \\i\\, an event time \\t_i\\, and
-an event indicator \\\delta_i\\, the hazard is modeled as
+The Cox proportional hazards model relates the hazard of a patient with
+covariates \\x_i\\ to an unspecified baseline hazard \\h_0(t)\\,
 
-\\ h(t \mid x_i) \\=\\ h_0(t) \\ \exp(\beta^\top x_i) \\
+\\ h(t \mid x_i) \\=\\ h_0(t) \\ \exp(\beta^\top x_i), \\
 
-where \\h_0(t)\\ is an unspecified baseline hazard and \\\beta\\ is the
-vector of regression coefficients we want to estimate. The **partial
-log-likelihood** depends only on \\\beta\\:
+and \\\beta\\ is estimated from the partial log-likelihood
 
 \\ \ell(\beta) \\=\\ \sum\_{i: \delta_i = 1} \left\[\\ \beta^\top x_i
-\\-\\ \log\\\\\sum\_{j \in R_i} \exp(\beta^\top x_j) \\\right\] \\
+\\-\\ \log\\\\\sum\_{j \in R_i} \exp(\beta^\top x_j) \\\right\], \\
 
-where \\R_i\\ is the risk set at time \\t_i\\.
+where \\\delta_i\\ is the event indicator and \\R_i\\ is the set of
+patients at risk at the event time \\t_i\\.
 
-For **stratified** Cox regression — when baseline hazards differ across
-strata (e.g. across study sites) but the coefficients \\\beta\\ are
-shared — the partial log-likelihood becomes a sum over strata:
+In a *stratified* Cox model each site \\s\\ has its own baseline hazard
+and all sites share \\\beta\\. A risk set then holds patients of one
+site only, and the partial log-likelihood is a sum over sites,
 
-\\ \ell(\beta) \\=\\ \sum\_{s=1}^{S} \ell_s(\beta). \\
+\\ \ell(\beta) \\=\\ \sum\_{s=1}^{S} \ell_s(\beta), \\
 
-Because the log-likelihood is a sum over strata, each site can compute
-its own term. The master/worker setup used by `distcomp`, `DataSHIELD`,
-and `WebDISCO` relies on this: a master sends the current \\\beta\\ to
-the sites, each site computes \\\ell_s(\beta)\\ on its own data, and the
-master adds the results. We use the same setup, but the sites encrypt
-their terms under CKKS, so the master sees only the sum and not the
-individual terms.
+in which \\\ell_s\\ depends on the records of site \\s\\ alone. The same
+holds for the deviance \\D(\beta) = \sum_s D_s(\beta)\\, where
+\\D_s(\beta) = 2\\(\ell_s^{\text{sat}} - \ell_s(\beta))\\ and
+\\\ell_s^{\text{sat}}\\ does not depend on \\\beta\\, and for its
+gradient.
 
-## DLBCL lymphoma cohort
+With many covariates the fit is penalized. The elastic net (Zou and
+Hastie 2005), as `glmnet` defines it for the Cox model (Friedman et al.
+2010; Simon et al. 2011), minimizes
 
-We use the diffuse large-B-cell lymphoma (DLBCL) cohort of Rosenwald et
-al. (2002), the same dataset that Bayle et al. (2025) use to motivate
-distributed Cox estimation. The `data(DLBCL)` table shipped with
-homomorpheR excludes the five patients with zero follow-up time
-(following Bayle et al. (2025)), leaving 235 patients with 133 deaths
-over a median follow-up of 2.8 years. The published outcome predictor
-combines four gene-expression signatures (germinal-center B cell, lymph
-node, proliferation, and MHC class II) and the single gene BMP6. We
-model the hazard as a function of those five variables, stratified by
-molecular subgroup (GCB, ABC, Type III), and we treat each subgroup as a
-site. The three sites differ in size (GCB \\n=115\\, ABC \\n=71\\, Type
-III \\n=49\\, with 54, 49, and 30 deaths respectively); the protocol
-does not require equal sizes.
+\\ \frac{1}{2n}\\ D(\beta) \\+\\ \lambda \sum\_{j=1}^{p} \left\[\\
+\alpha\\ \lvert \gamma_j \rvert + \tfrac{1}{2}(1-\alpha)\\ \gamma_j^2
+\\\right\], \qquad \gamma_j = \sigma_j \beta_j , \\
+
+where \\n\\ is the number of patients and \\\sigma_j\\ is the standard
+deviation of covariate \\j\\ over all patients (with divisor \\n\\). The
+penalty is a function of \\\beta\\ and of the \\\sigma_j\\ only. So a
+party that knows \\n\\, the \\\sigma_j\\, and, at any \\\beta\\ it
+chooses, the sums \\D(\beta)\\ and \\\nabla D(\beta)\\ over the sites
+can carry out the fit. In this vignette the sites send their terms of
+those sums encrypted under CKKS, and the party running the fit, the
+master, decrypts the sums only.
+
+## The data
+
+`OTTA` and the matrix that
+[`otta_gex()`](https://bnaras.github.io/homomorpheR/reference/otta_gex.md)
+returns hold the public deposit of the study of Millstein et al. (2020)
+(GEO series GSE132342): 3,769 women with high-grade serous ovarian
+cancer, with overall survival in days (2,475 deaths; follow-up is
+censored at 3,650 days) and the expression of 513 genes measured in the
+tumor on the NanoString platform, on the \\\log_2\\ scale. The samples
+come from 20 contributing studies, and each study is a site here. A
+study may itself span several hospitals. The sites have from 11 to 660
+patients.
+
+`OTTA` is part of the package. The expression matrix is too large for
+it; on first use
+[`otta_gex()`](https://bnaras.github.io/homomorpheR/reference/otta_gex.md)
+downloads the deposit from NCBI GEO, reads the matrix from it, and keeps
+a copy. The chunks below that use the matrix are shown as they were run.
+Their results are stored in `cox_results`, and the tables of this
+vignette are made from them.
 
 ``` r
 
-suppressPackageStartupMessages(library(survival))
 library(homomorpheR)
-data(DLBCL)
+library(survival)
+library(glmnet)
+data(OTTA)
+OTTA_gex <- otta_gex()
 
-cox_data <- split(
-  DLBCL[, c("time", "status", "GCB_sig", "LN_sig",
-            "Prolif_sig", "BMP6", "MHC2_sig", "Subgroup")],
-  DLBCL$Subgroup)
-sapply(cox_data, function(df) c(n = nrow(df), events = sum(df$status)))
+n <- nrow(OTTA_gex)
+p <- ncol(OTTA_gex)
+site_data <- lapply(split(seq_len(n), OTTA$site), function(i)
+    list(x = OTTA_gex[i, , drop = FALSE],
+         y = Surv(OTTA$time[i], OTTA$status[i])))
 ```
 
-    ##        GCB ABC Type III
-    ## n      115  71       49
-    ## events  54  49       30
+| Site | Patients | Deaths |
+|:-----|---------:|-------:|
+| AOC  |      572 |    451 |
+| AOV  |       71 |     34 |
+| BRO  |       73 |     39 |
+| CNI  |       65 |     26 |
+| DOV  |      660 |    497 |
+| GER  |       11 |     10 |
+| HAW  |       64 |     45 |
+| LAX  |       28 |     24 |
+| MAY  |      365 |    234 |
+| NCO  |      421 |    306 |
+| POC  |       77 |     43 |
+| POL  |       44 |     31 |
+| RTR  |       82 |     61 |
+| SEA  |      238 |    144 |
+| SRF  |      137 |     56 |
+| TRI  |      143 |     25 |
+| UKO  |      123 |     79 |
+| USC  |       43 |     30 |
+| VAN  |      424 |    242 |
+| WMH  |      128 |     98 |
 
-## The aggregated fit
-
-If all data were in one place, we would fit the stratified Cox model
-directly:
+The 20 contributing studies of the ovarian cancer data. {.table .table
+.table-striped .table-condensed
+style="margin-left: auto; margin-right: auto;"}
 
 ``` r
 
-agg_model <- coxph(Surv(time, status) ~ GCB_sig + LN_sig +
-                       Prolif_sig + BMP6 + MHC2_sig +
-                       strata(Subgroup),
-                   data = DLBCL)
-agg_model
+alpha <- 0.5
 ```
 
-    ## Call:
-    ## coxph(formula = Surv(time, status) ~ GCB_sig + LN_sig + Prolif_sig + 
-    ##     BMP6 + MHC2_sig + strata(Subgroup), data = DLBCL)
-    ## 
-    ##                coef exp(coef) se(coef)      z        p
-    ## GCB_sig    -0.26387   0.76807  0.11940 -2.210 0.027112
-    ## LN_sig     -0.25436   0.77541  0.08515 -2.987 0.002816
-    ## Prolif_sig  0.30313   1.35408  0.14981  2.023 0.043036
-    ## BMP6        0.30364   1.35478  0.10728  2.830 0.004649
-    ## MHC2_sig   -0.31915   0.72677  0.09413 -3.391 0.000698
-    ## 
-    ## Likelihood ratio test=42.74  on 5 df, p=4.174e-08
-    ## n= 235, number of events= 133
+The model is the Cox model with one baseline hazard per site, all 513
+genes as covariates, the elastic net penalty with \\\alpha\\ = 0.5, and
+Breslow’s treatment of tied death times. The models of Millstein et al.
+(2020) also include age and stage and allow for delayed entry of
+patients into the risk sets; the deposit has no entry times, and the
+fits here use the genes only.
+
+## The centralized fit
+
+If all records were in one place,
+[`cv.glmnet()`](https://glmnet.stanford.edu/reference/cv.glmnet.html)
+would choose \\\lambda\\ by cross-validation and
+[`glmnet()`](https://glmnet.stanford.edu/reference/glmnet.html) would
+fit the model. The folds are drawn within site and survival status, so
+each fold has its share of every site’s deaths.
 
 ``` r
 
-agg_model$loglik
+y_all <- stratifySurv(Surv(OTTA$time, OTTA$status), OTTA$site)
+
+set.seed(42)
+foldid <- integer(n)
+for (i in split(seq_len(n), interaction(OTTA$site, OTTA$status, drop = TRUE)))
+    foldid[i] <- rep_len(sample.int(5), length(i))
+
+cv <- cv.glmnet(OTTA_gex, y_all, family = "cox", alpha = alpha,
+                foldid = foldid, nlambda = 60, cox.ties = "breslow")
+lam <- cv$lambda.min
+beta_default <- as.numeric(coef(cv, s = "lambda.min"))
 ```
 
-    ## [1] -516.5986 -495.2290
+The fit that the federated fits are compared with is run at \\\lambda\\
+= `lambda.min` to a much tighter convergence tolerance than `glmnet`’s
+default.
 
-The first log-likelihood is at \\\beta = 0\\ (the null model); the
-second is at the MLE. The goal is to reproduce these estimates without
-the three sites pooling their data.
+``` r
+
+tight_control <- list(thresh = 1e-15, maxit = 1e7,
+                      epsnr = 1e-13, mxitnr = 200)
+glmnet_seconds <- system.time(
+    tight <- glmnet(OTTA_gex, y_all, family = "cox", alpha = alpha,
+                    lambda = cv$lambda[cv$lambda >= lam],
+                    cox.ties = "breslow", control = tight_control)
+)[["elapsed"]]
+beta_glmnet <- as.numeric(coef(tight, s = lam))
+```
+
+Cross-validation chooses \\\lambda\\ = 0.02304, and the tight fit
+selects 136 of the 513 genes. It takes 531 seconds. At the default
+tolerance the fit at the same \\\lambda\\ selects 145 genes, and its
+coefficients differ from those of the tight fit by up to 0.015.
+[`vignette("cox-cv")`](https://bnaras.github.io/homomorpheR/articles/cox-cv.md)
+carries out the cross-validation across the sites; here \\\lambda\\ is
+taken as given.
 
 ## The protocol
 
-We use the same master/worker topology as the MLE vignette: master
-broadcasts \\\beta\\, each worker computes its local Cox partial
-log-likelihood at \\\beta\\, encrypts it under the master’s public key,
-and returns the encrypted value. The master sums the encrypted
-contributions homomorphically and decrypts the total. Mathematically
-nothing changes from the MLE case; only the local computation differs.
+The master generates a CKKS key pair and gives the public key to every
+site.
 
-The local computation uses a feature of
-[`coxph()`](https://rdrr.io/pkg/survival/man/coxph.html): with
-`iter.max = 0` it returns the partial log-likelihood at the supplied
-`init` without taking any Newton-Raphson steps.
+Once, before the fit:
+
+1.  The master asks each site for its number of patients and, for each
+    gene, the sum and the sum of squares of the expression values.
+2.  Each site encrypts these \\2p + 1\\ numbers under the public key and
+    returns them.
+3.  The master adds the encrypted replies and decrypts the sum, which
+    gives \\n\\ and the \\\sigma_j\\.
+
+At each round of the fit:
+
+1.  The master sends the current \\\beta\\ to the sites.
+2.  Each site computes \\D_s(\beta)\\ and \\\nabla D_s(\beta)\\ on its
+    own records, encrypts these \\p + 1\\ numbers under the public key,
+    and returns them.
+3.  The master adds the encrypted replies, decrypts the sum, and takes
+    one step of its optimizer in the clear.
+
+The master sees \\n\\, each gene’s sum and sum of squares over all
+patients, and at every round the deviance and its gradient summed over
+the sites. It receives each site’s reply encrypted and decrypts only the
+sum. It does hold the secret key, so the sites must trust it not to
+decrypt a single reply.
+[`vignette("cox-threshold")`](https://bnaras.github.io/homomorpheR/articles/cox-threshold.md)
+removes that trust: there the sites hold shares of the key and the
+master holds none.
+
+## What a site computes
+
+A site answers two kinds of query.
+[`coxnet.deviance()`](https://glmnet.stanford.edu/reference/coxnet.deviance.html)
+and [`coxgrad()`](https://glmnet.stanford.edu/reference/coxgrad.html)
+are `glmnet`’s functions for the Cox deviance and the gradient of the
+partial log-likelihood with respect to the linear predictor.
 
 ``` r
 
-cph_control <- replace(coxph.control(), "iter.max", 0)
-
-local_cox_nll <- function(data, beta) {
-    fit <- tryCatch(
-        coxph(Surv(time, status) ~ GCB_sig + LN_sig + Prolif_sig +
-                  BMP6 + MHC2_sig,
-              data    = data,
-              init    = beta,
-              control = cph_control),
-        error = function(e) NULL)
-    if (is.null(fit)) NA_real_ else -fit$loglik[1]
+local_summary <- function(data, query) {
+    switch(query$kind,
+        moments  = c(nrow(data$x), colSums(data$x), colSums(data$x^2)),
+        deviance = {
+            eta <- drop(data$x %*% query$beta)
+            dev <- coxnet.deviance(pred = eta, y = data$y,
+                                   std.weights = FALSE, cox.ties = "breslow")
+            g   <- coxgrad(eta, data$y, rep(1, length(eta)),
+                           std.weights = FALSE, cox.ties = "breslow")
+            c(dev, -2 * drop(crossprod(data$x, g)))
+        })
 }
 ```
 
-`tryCatch` returns `NA_real_` if the local fit fails at an extreme
-\\\beta\\.
-[`master_aggregate()`](https://bnaras.github.io/homomorpheR/reference/master_aggregate.md)
-passes that `NA` back to the optimizer, which then tries a shorter step.
+## What the master computes
 
-## Wiring up the protocol
+The master minimizes the penalized objective by proximal gradient steps
+with acceleration (Beck and Teboulle 2009). It works with \\\gamma\\,
+and writes \\f(\gamma) = D(\beta)/(2n)\\ with \\\beta_j =
+\gamma_j/\sigma_j\\. A step of size \\t\\ from a point \\v\\ moves along
+the gradient and then applies the penalty,
 
-The summed negative log-likelihood on this cohort is 517 at \\\beta =
-0\\ and 495 at the MLE. CKKS represents values of this size at the
-default scaling parameters. We raise `scaling_mod_size` from 50 to 59
-for extra precision and set `first_mod_size = 60`, the library default,
+\\ \gamma^{+}\_j \\=\\ \frac{\operatorname{sign}(u_j)\\\max(\lvert
+u_j\rvert - t\lambda\alpha,\\ 0)} {1 + t\lambda(1-\alpha)}, \qquad u =
+v - t\\\nabla f(v). \\
+
+The step size is halved until \\f(\gamma^{+}) \le f(v) + \nabla
+f(v)^\top(\gamma^{+} - v) + \lVert \gamma^{+} - v \rVert^2 / (2t)\\. The
+acceleration is restarted by the gradient test of O’Donoghue and Candès
+(2015). The fit stops when \\\max_j \lvert \gamma_j - \gamma^{+}\_j
+\rvert\\, for a step of size 1 from \\\gamma\\, falls below `tol`.
+
+The function below takes `total`, a function that returns the sum of the
+sites’ replies to a query. Each call of `evaluate()` is one round of the
+fit. `start` is an earlier fit to continue from, at another \\\lambda\\
+for instance;
+[`vignette("cox-cv")`](https://bnaras.github.io/homomorpheR/articles/cox-cv.md)
+uses it.
+
+``` r
+
+soft <- function(u, t, lambda, alpha)
+    sign(u) * pmax(abs(u) - t * lambda * alpha, 0) /
+        (1 + t * lambda * (1 - alpha))
+
+enet_fit <- function(total, lambda, alpha, start = NULL,
+                     tol = 1e-9, max_rounds = 20000L) {
+    m <- if (is.null(start)) total(list(kind = "moments")) else start$moments
+    p <- (length(m) - 1) / 2
+    n <- m[1]
+    sigma <- sqrt(m[p + 1 + seq_len(p)] / n - (m[1 + seq_len(p)] / n)^2)
+
+    rounds <- 0L
+    evaluate <- function(gamma) {
+        rounds <<- rounds + 1L
+        tot <- total(list(kind = "deviance", beta = gamma / sigma))
+        list(f = tot[1] / (2 * n), grad = tot[-1] / (2 * n * sigma))
+    }
+
+    x <- if (is.null(start)) numeric(p) else start$gamma   # the current gamma
+    t <- if (is.null(start)) 1 else start$step             # the step size
+    v <- x; at_v <- evaluate(v)           # the point the next step starts from
+    theta <- 1; residual <- Inf
+    while (rounds < max_rounds) {
+        repeat {                          # one step, halving t as needed
+            x_new  <- soft(v - t * at_v$grad, t, lambda, alpha)
+            at_new <- evaluate(x_new)
+            d <- x_new - v
+            if (at_new$f <= at_v$f + sum(at_v$grad * d) + sum(d * d) / (2 * t) +
+                1e-14 * abs(at_v$f)) break               # allow for rounding
+            t <- t / 2
+        }
+        residual <- max(abs(x_new - soft(x_new - at_new$grad, 1, lambda, alpha)))
+        if (residual < tol) { x <- x_new; break }
+        if (sum((v - x_new) * (x_new - x)) > 0) {        # restart
+            theta <- 1
+            x <- x_new; v <- x_new; at_v <- at_new
+        } else {                                         # accelerate
+            theta_new <- (1 + sqrt(1 + 4 * theta^2)) / 2
+            v <- x_new + ((theta - 1) / theta_new) * (x_new - x)
+            x <- x_new; theta <- theta_new
+            at_v <- evaluate(v)
+        }
+    }
+    list(beta = x / sigma, rounds = rounds, residual = residual,
+         gamma = x, step = t, moments = m)
+}
+```
+
+## The fit in the clear
+
+Two fits without encryption come first. In the first, `total` applies
+the site function to all records at once, with the sites as strata. In
+the second it applies the site function to each site’s records and adds
+the replies.
+
+``` r
+
+all_records <- list(x = OTTA_gex,
+                    y = stratifySurv(Surv(OTTA$time, OTTA$status), OTTA$site))
+pooled_total <- function(query) local_summary(all_records, query)
+fit_pooled <- enet_fit(pooled_total, lam, alpha)
+
+plain_total <- function(query)
+    Reduce(`+`, lapply(site_data, local_summary, query = query))
+fit_plain <- enet_fit(plain_total, lam, alpha)
+```
+
+## The encrypted fit
+
+A site’s reply to the first query has \\2p + 1\\ = 1027 numbers, and
+`batch_size`, the number of values one encrypted value holds, is set to
+the next power of two. `scaling_mod_size` is raised from 50 to 59 for
+extra precision, and `first_mod_size = 60`, the library default, is set
 explicitly.
 
 ``` r
 
 cc <- openfhe.R::fhe_context("CKKS",
-                           multiplicative_depth = 1L,
-                           scaling_mod_size     = 59L,
-                           first_mod_size       = 60L,
-                           batch_size           = 8L)
+                             multiplicative_depth = 1L,
+                             scaling_mod_size     = 59L,
+                             first_mod_size       = 60L,
+                             batch_size           = 2048L)
 keys <- openfhe.R::key_gen(cc)
 
-worker_gcb <- make_worker(name = "GCB",      data = cox_data[["GCB"]],
-                          contribution_fn = local_cox_nll)
-worker_abc <- make_worker(name = "ABC",      data = cox_data[["ABC"]],
-                          contribution_fn = local_cox_nll)
-worker_t3  <- make_worker(name = "Type III", data = cox_data[["Type III"]],
-                          contribution_fn = local_cox_nll)
-master     <- make_ckks_master("Master", crypto_context = cc, keypair = keys)
-set_workers(master, list(worker_gcb, worker_abc, worker_t3))
+workers <- lapply(names(site_data), function(s)
+    make_worker(name = s, data = site_data[[s]],
+                contribution_fn = local_summary))
+master <- make_ckks_master("Master", crypto_context = cc, keypair = keys)
+set_workers(master, workers)
 ```
 
-## Iterative MLE through the encrypted protocol
-
-We hand [`stats4::mle()`](https://rdrr.io/r/stats4/mle.html) a function
-that looks like a standard multivariate negative log-likelihood. Each
-call drives one master/worker round and returns a single decrypted
-scalar.
+[`master_aggregate()`](https://bnaras.github.io/homomorpheR/reference/master_aggregate.md)
+runs one round: it passes the query to every site, adds the encrypted
+replies, and decrypts the first `len` numbers of the sum. The loop is
+the one used in the clear.
 
 ``` r
 
-library(stats4)
+encrypted_total <- function(query)
+    master_aggregate(master, query,
+                     len = if (query$kind == "moments") 2 * p + 1 else p + 1)
 
-encrypted_nLL <- function(GCB_sig, LN_sig, Prolif_sig, BMP6, MHC2_sig) {
-    master_aggregate(master, c(GCB_sig, LN_sig, Prolif_sig, BMP6, MHC2_sig))
-}
-
-fit <- mle(encrypted_nLL,
-           start   = list(GCB_sig = 0, LN_sig = 0, Prolif_sig = 0,
-                          BMP6    = 0, MHC2_sig = 0),
-           method  = "BFGS",
-           control = list(reltol = 1e-7))
-summary(fit)
-logLik(fit)
+enc_seconds <- system.time(
+    fit_enc <- enet_fit(encrypted_total, lam, alpha)
+)[["elapsed"]]
 ```
 
-    ##              Estimate Std. Error
-    ## GCB_sig    -0.2638698 0.11940447
-    ## LN_sig     -0.2543587 0.08515178
-    ## Prolif_sig  0.3031250 0.14981284
-    ## BMP6        0.3036367 0.10727837
-    ## MHC2_sig   -0.3191459 0.09412946
+## Comparison
 
-    ## 'log Lik.' -495.229022 (df=5)
+| Sums formed | Rounds | Genes selected | Same genes as `glmnet` | Largest \\\lvert\hat\beta - \hat\beta\_{\text{all records}}\rvert\\ | Largest \\\lvert\hat\beta - \hat\beta\_{\texttt{glmnet}}\rvert\\ |
+|:---|---:|---:|:---|---:|---:|
+| on all records at once | 1178 | 136 | yes | \\0\\ | \\1.9 \times 10^{-5}\\ |
+| by adding the sites’ replies | 1178 | 136 | yes | \\1.2 \times 10^{-14}\\ | \\1.9 \times 10^{-5}\\ |
+| under encryption | 1178 | 136 | yes | \\6.6 \times 10^{-14}\\ | \\1.9 \times 10^{-5}\\ |
 
-## Comparison with the cleartext fit
-
-To check the encrypted fit, we run the identical
-[`mle()`](https://rdrr.io/r/stats4/mle.html) objective a second time
-with the encrypted aggregation replaced by an ordinary sum of the three
-sites’ cleartext values: same likelihood, same optimizer, same starting
-values and tolerance, no encryption.
-
-``` r
-
-library(stats4)
-
-plain_nLL <- function(GCB_sig, LN_sig, Prolif_sig, BMP6, MHC2_sig) {
-    beta <- c(GCB_sig, LN_sig, Prolif_sig, BMP6, MHC2_sig)
-    sum(vapply(cox_data, local_cox_nll, numeric(1), beta = beta))
-}
-
-fit_plain <- mle(plain_nLL,
-                 start   = list(GCB_sig = 0, LN_sig = 0, Prolif_sig = 0,
-                                BMP6    = 0, MHC2_sig = 0),
-                 method  = "BFGS",
-                 control = list(reltol = 1e-7))
-```
-
-| Coefficient | \\\hat\beta\\, [`mle()`](https://rdrr.io/r/stats4/mle.html) encrypted | \\\hat\beta\\, [`mle()`](https://rdrr.io/r/stats4/mle.html) cleartext | \\\lvert \text{difference} \rvert\\ |
-|:---|---:|---:|---:|
-| GCB_sig | -0.2638698 | -0.2638698 | \\5.72 \times 10^{-10}\\ |
-| LN_sig | -0.2543587 | -0.2543587 | \\1.77 \times 10^{-10}\\ |
-| Prolif_sig | 0.3031250 | 0.3031250 | \\2.74 \times 10^{-10}\\ |
-| BMP6 | 0.3036367 | 0.3036367 | \\8.90 \times 10^{-11}\\ |
-| MHC2_sig | -0.3191459 | -0.3191459 | \\2.03 \times 10^{-10}\\ |
-
-Single-decrypter CKKS DLBCL Cox against the same objective evaluated in
-the clear. {.table .table .table-striped .table-condensed
+The elastic net fit on the ovarian cancer data with the sums formed in
+three ways, against the fit on all records at once and against the tight
+`glmnet` fit. {.table .table .table-striped .table-condensed
 style="margin-left: auto; margin-right: auto;"}
 
-The encrypted fit agrees with the cleartext fit to within 5.72e-10 in
-every coefficient.
+The three fits take the same number of rounds and select the genes that
+`glmnet` selects. The encrypted fit took 90 seconds, or 0.077 seconds
+per round.
 
-## What just happened
+## References
 
-[`stats4::mle()`](https://rdrr.io/r/stats4/mle.html) ran its usual BFGS
-iterations. Each time it asked for the negative log-likelihood at a
-point in \\\mathbb{R}^5\\, the function ran one CKKS master/worker round
-across the three sites and returned one decrypted number.
-[`mle()`](https://rdrr.io/r/stats4/mle.html) was not modified, and its
-result matches the cleartext fit of the same objective.
+Beck, Amir, and Marc Teboulle. 2009. “A Fast Iterative
+Shrinkage-Thresholding Algorithm for Linear Inverse Problems.” *SIAM
+Journal on Imaging Sciences* 2 (1): 183–202.
+<https://doi.org/10.1137/080716542>.
 
-## What this demonstrates
+Friedman, Jerome, Trevor Hastie, and Robert Tibshirani. 2010.
+“Regularization Paths for Generalized Linear Models via Coordinate
+Descent.” *Journal of Statistical Software* 33 (1): 1–22.
+<https://doi.org/10.18637/jss.v033.i01>.
 
-1.  **R optimizers work unchanged.** Any routine that takes the
-    objective as a function, such as
-    [`mle()`](https://rdrr.io/r/stats4/mle.html),
-    [`optim()`](https://rdrr.io/r/stats/optim.html), or
-    [`nlm()`](https://rdrr.io/r/stats/nlm.html), can be given one that
-    computes its value through the encrypted protocol.
-2.  **Stratified Cox regression decomposes additively** across strata,
-    so the master/worker scheme used for Poisson MLE
-    ([`vignette("mle")`](https://bnaras.github.io/homomorpheR/articles/mle.md))
-    works unchanged for survival analysis. Only the local computation
-    changes (`coxph` instead of `dpois`).
-3.  **CKKS encrypts real numbers directly.** The earlier Paillier code
-    had to split each value into integer and fractional parts and
-    approximate the fractional part as a fraction with denominator
-    \\2^{256}\\. CKKS needs no such encoding.
-4.  **The master/worker classes are reusable.** The same exported `Site`
-    / `Master` classes and
-    [`master_aggregate()`](https://bnaras.github.io/homomorpheR/reference/master_aggregate.md)
-    runner drive both this Cox vignette and the Poisson MLE vignette —
-    only the per-worker `contribution_fn` differs.
+Millstein, Joshua et al. 2020. “Prognostic Gene Expression Signature for
+High-Grade Serous Ovarian Cancer.” *Annals of Oncology* 31 (9): 1240–50.
+<https://doi.org/10.1016/j.annonc.2020.05.019>.
 
-## Caveats and extensions
+O’Donoghue, Brendan, and Emmanuel Candès. 2015. “Adaptive Restart for
+Accelerated Gradient Schemes.” *Foundations of Computational
+Mathematics* 15 (3): 715–32.
+<https://doi.org/10.1007/s10208-013-9150-3>.
 
-- **Performance**: each function evaluation requires three CKKS
-  encryptions, three encrypted additions, and one decryption. CKKS
-  encrypt/decrypt dominates the wall-clock cost.
-- **Information leakage**: the master sees the value of the joint
-  log-likelihood at each \\\beta\\. That is less than the individual
-  contributions, and it is what
-  [`mle()`](https://rdrr.io/r/stats4/mle.html) needs. Hiding it as well
-  would require running Newton-Raphson on encrypted values, which CKKS
-  allows but which is considerably more complex.
-- **Threshold key generation**: in a real deployment the secret key
-  would be split across the sites (n-of-n threshold), so that no single
-  party, the master included, can decrypt intermediate values on its
-  own.
-  [`vignette("cox-threshold")`](https://bnaras.github.io/homomorpheR/articles/cox-threshold.md)
-  adds this.
-- **Beyond Cox**: the same protocol applies to any model whose
-  log-likelihood is a sum over data partitions, such as generalized
-  linear models, mixed-effects models with site-specific random effects,
-  and frailty survival models. Only the local likelihood evaluation
-  changes.
+Simon, Noah, Jerome Friedman, Trevor Hastie, and Robert Tibshirani.
+2011. “Regularization Paths for Cox’s Proportional Hazards Model via
+Coordinate Descent.” *Journal of Statistical Software* 39 (5): 1–13.
+<https://doi.org/10.18637/jss.v039.i05>.
 
-Bayle, Pierre, Jianqing Fan, and Zhipeng Lou. 2025.
-“Communication-Efficient Distributed Estimation and Inference for Cox’s
-Model.” *Journal of the American Statistical Association* 120 (551):
-1736–46. <https://doi.org/10.1080/01621459.2025.2516820>.
-
-Rosenwald, Andreas, George Wright, Wing C. Chan, et al. 2002. “The Use
-of Molecular Profiling to Predict Survival After Chemotherapy for
-Diffuse Large-B-Cell Lymphoma.” *New England Journal of Medicine* 346
-(25): 1937–47. <https://doi.org/10.1056/NEJMoa012914>.
+Zou, Hui, and Trevor Hastie. 2005. “Regularization and Variable
+Selection via the Elastic Net.” *Journal of the Royal Statistical
+Society: Series B (Statistical Methodology)* 67 (2): 301–20.
+<https://doi.org/10.1111/j.1467-9868.2005.00503.x>.

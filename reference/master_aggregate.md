@@ -12,7 +12,7 @@ and
 ## Usage
 
 ``` r
-master_aggregate(master, theta)
+master_aggregate(master, theta, len = 1L)
 ```
 
 ## Arguments
@@ -32,10 +32,25 @@ master_aggregate(master, theta)
 
   the current parameter value (passed through to each worker).
 
+- len:
+
+  the number of values each worker contributes. The default, `1`, is a
+  single number, such as a log-likelihood. A worker whose
+  `contribution_fn` returns a vector, such as a deviance followed by its
+  gradient, needs `len` set to the length of that vector; the decrypted
+  total has that many values. Passed to
+  [`decrypt()`](https://openfheorg.github.io/openfhe.R/reference/decrypt.html),
+  so it is available with a
+  [CKKSMaster](https://bnaras.github.io/homomorpheR/reference/CKKSMaster.md)
+  or a
+  [ThresholdMaster](https://bnaras.github.io/homomorpheR/reference/ThresholdMaster.md)
+  and not with the frozen
+  [PaillierMaster](https://bnaras.github.io/homomorpheR/reference/PaillierMaster.md).
+
 ## Value
 
-the aggregated value, or `NA_real_` if some site found `theta`
-non-evaluable.
+the aggregated value, a numeric vector of length `len`, or `NA_real_` if
+some site found `theta` non-evaluable.
 
 ## Details
 

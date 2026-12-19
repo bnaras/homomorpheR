@@ -1,17 +1,19 @@
-# Precomputed encrypted Cox-lasso consensus-ADMM results
+# Precomputed encrypted Cox elastic net consensus-ADMM results
 
-Result objects from the encrypted stratified Cox-lasso consensus-ADMM
-demonstration on the
-[DLBCL](https://bnaras.github.io/homomorpheR/reference/DLBCL.md) /
-[DLBCL_gex](https://bnaras.github.io/homomorpheR/reference/DLBCL_gex.md)
-cohort: a centralized
-[CVXR](https://www.cvxgrp.org/CVXR/reference/CVXR-package.html)
-ground-truth fit, the same fit recovered by consensus ADMM in the clear,
-and the encrypted threshold-FHE fit, whose standardization, screening,
-and consensus rounds all run under encryption. The iterated ADMM runs
-are expensive, so they are computed once and shipped here; the
-manuscript and the `cvxr-cox-lasso-dlbcl` vignette load this object
-instead of recomputing (see Details).
+Result objects from the encrypted stratified Cox elastic net
+consensus-ADMM demonstration on the
+[OTTA](https://bnaras.github.io/homomorpheR/reference/OTTA.md) /
+[OTTA_gex](https://bnaras.github.io/homomorpheR/reference/otta_gex.md)
+data: the centralized `glmnet` fit of
+[cox_results](https://bnaras.github.io/homomorpheR/reference/cox_results.md)
+on the standardized scale, the same fit recovered by consensus ADMM in
+the clear with
+[CVXR](https://www.cvxgrp.org/CVXR/reference/CVXR-package.html) local
+solves, and the encrypted threshold-FHE fit, whose standardization and
+consensus rounds run under encryption. The iterated ADMM runs are
+expensive, so they are computed once and shipped here; the manuscript
+and the `cvxr-cox-enet` vignette load this object instead of recomputing
+(see Details).
 
 ## Usage
 
@@ -25,56 +27,61 @@ A named list with components
 
 - params:
 
-  list of the run constants: `K` (screened probes, 100), `LAMBDA` (L1
-  penalty, 5), `RHO` (ADMM penalty, 50), `MAX_ITER` (200), `TOL` (5e-3).
+  list of the run constants: `ALPHA` and `LAMBDA` (the elastic net
+  weights, from
+  [cox_results](https://bnaras.github.io/homomorpheR/reference/cox_results.md)),
+  `RHO` (ADMM penalty), `MAX_ITER`, `TOL`, and `CORES` (cores used for
+  the sites' local solves).
 
-- top_idx:
+- sigma:
 
-  integer vector of length `K`; column indices into `DLBCL_gex` of the
-  top-`K` univariate-screened probes.
+  numeric vector, one per gene; pooled standard deviations, for the
+  back-transform to the original scale.
 
-- sigma_K:
+- gamma_glmnet:
 
-  numeric vector of length `K`; pooled standard deviations of the
-  screened probes, for the back-transform to the original scale.
-
-- agg_beta:
-
-  numeric vector of length `K`; centralized CVXR Cox-lasso coefficients
-  (the ground truth), on the standardized scale.
+  numeric vector, one per gene; the centralized `glmnet` coefficients on
+  the standardized scale.
 
 - z_ref:
 
-  numeric vector of length `K`; consensus-ADMM coefficients computed in
-  the clear (cleartext reference).
+  consensus-ADMM coefficients computed in the clear (cleartext
+  reference), standardized scale.
 
 - z_enc:
 
-  numeric vector of length `K`; consensus-ADMM coefficients under
-  threshold FHE.
+  consensus-ADMM coefficients under threshold FHE, standardized scale.
 
-- trajectory:
+- top8:
 
-  list of numeric vectors of length `K`; the encrypted consensus iterate
-  \\z^t\\ at each ADMM iteration.
+  indices of the eight largest coefficients of `z_enc`.
+
+- trajectory_top:
+
+  matrix, iterations by 8; the encrypted consensus iterate \\z^t\\ of
+  those eight genes at each ADMM iteration.
 
 - n_iter_ref, n_iter_enc:
 
-  iterations to convergence for the plaintext and encrypted runs.
+  iterations to convergence for the cleartext and encrypted runs.
 
 - pool_agree:
 
-  list `mu`, `sigma`: max absolute disagreement between the encrypted
-  and plaintext pooled standardization moments.
+  list `n`, `mu`, `sigma`: max absolute disagreement between the
+  encrypted and cleartext pooled standardization moments.
 
-- screen_match:
+- seconds_ref, seconds_enc:
 
-  logical; whether the encrypted screen selected the same probes, in the
-  same order, as the plaintext screen.
+  elapsed seconds of the two runs.
+
+- versions:
+
+  versions of `CVXR`, `clarabel`, `openfhe.R` and `homomorpheR` that
+  produced the object.
 
 ## Details
 
-The `cvxr-cox-lasso-dlbcl` vignette is the single source of truth.
+The `cvxr-cox-enet` vignette is the single source of truth.
 `data-raw/cvxr_consensus.R` extracts its code chunks with
 [`knitr::purl()`](https://rdrr.io/pkg/knitr/man/knit.html) into
 `inst/scripts/cvxr-consensus.R`, runs that script, and saves the result.
@@ -87,5 +94,6 @@ results. Find the installed copy with
 
 ## See also
 
-[DLBCL](https://bnaras.github.io/homomorpheR/reference/DLBCL.md),
-[DLBCL_gex](https://bnaras.github.io/homomorpheR/reference/DLBCL_gex.md)
+[OTTA](https://bnaras.github.io/homomorpheR/reference/OTTA.md),
+[OTTA_gex](https://bnaras.github.io/homomorpheR/reference/otta_gex.md),
+[cox_results](https://bnaras.github.io/homomorpheR/reference/cox_results.md)

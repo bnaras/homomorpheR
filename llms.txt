@@ -6,10 +6,10 @@ through the `openfhe.R` interface to OpenFHE — CKKS for real-valued
 arithmetic, BFV and BGV for exact integers — with *n*-of-*n* threshold
 key generation so that no single party can decrypt. On top of these it
 ships master/worker primitives that let ordinary R modeling code —
-[`stats4::mle()`](https://rdrr.io/r/stats4/mle.html), stratified
-[`survival::coxph()`](https://rdrr.io/pkg/survival/man/coxph.html),
-convex programs via `CVXR` — run across sites. A frozen implementation
-of the Paillier additive scheme is kept for backward compatibility.
+[`stats4::mle()`](https://rdrr.io/r/stats4/mle.html), the Cox deviance
+functions of `glmnet`, convex programs via `CVXR` — run across sites. A
+frozen implementation of the Paillier additive scheme is kept for
+backward compatibility.
 
 Install the released version from CRAN as usual, and development
 versions via
@@ -19,12 +19,12 @@ versions via
 remotes::install_github("bnaras/homomorpheR")
 ```
 
-The `cox` and `cvxr` vignettes also use `survival` and `CVXR`, which are
-suggested rather than imported:
+The `cox` and `cvxr` vignettes also use `survival`, `glmnet` and `CVXR`,
+which are suggested rather than imported:
 
 ``` r
 
-install.packages(c("survival", "CVXR"))
+install.packages(c("survival", "glmnet", "CVXR"))
 ```
 
 The vignettes build up from a gentle introduction to complete
@@ -43,12 +43,15 @@ distributed protocols:
 
 **Distributed statistical modeling under FHE**
 
-- `cox` — stratified Cox regression distributed across sites under CKKS.
+- `cox` — stratified Cox regression with the elastic net penalty,
+  distributed across the 20 studies of an ovarian cancer gene-expression
+  data set, under CKKS.
 - `cox-threshold` — the same fit under *n*-of-*n* threshold key
   generation, so no single party can decrypt.
-- `cvxr-cox-lasso-dlbcl` — a Cox-lasso fit by consensus ADMM, with
-  `CVXR` at each site, under threshold FHE on the DLBCL gene-expression
-  data.
+- `cox-cv` — the cross-validation that chooses the penalty weight,
+  carried out across the sites under threshold keys.
+- `cvxr-cox-enet` — the same model fitted by consensus ADMM, with `CVXR`
+  at each site, under threshold FHE.
 - `secure-inference` — two-party encrypted prediction.
 - `encrypted-regression` — logistic regression on encrypted data via a
   Chebyshev sigmoid approximation.
@@ -94,12 +97,6 @@ You can view everything, including documentation and vignettes on the
 - [`CKKSMaster()`](https://bnaras.github.io/homomorpheR/reference/CKKSMaster.md)
   : CKKS-backed master
 
-- [`DLBCL`](https://bnaras.github.io/homomorpheR/reference/DLBCL.md) :
-  Diffuse Large B-cell Lymphoma Cohort (Rosenwald et al. 2002)
-
-- [`DLBCL_gex`](https://bnaras.github.io/homomorpheR/reference/DLBCL_gex.md)
-  : DLBCL Lymphochip gene-expression matrix
-
 - [`LocalSite()`](https://bnaras.github.io/homomorpheR/reference/LocalSite.md)
   :
 
@@ -110,6 +107,9 @@ You can view everything, including documentation and vignettes on the
 
 - [`NCParty()`](https://bnaras.github.io/homomorpheR/reference/NCParty.md)
   : A non-cooperating party
+
+- [`OTTA`](https://bnaras.github.io/homomorpheR/reference/OTTA.md) :
+  High-Grade Serous Ovarian Cancer Cohort (Millstein et al. 2020)
 
 - [`OpenFHEParams()`](https://bnaras.github.io/homomorpheR/reference/OpenFHEParams.md)
   :
@@ -161,6 +161,11 @@ You can view everything, including documentation and vignettes on the
 - [`contribute()`](https://bnaras.github.io/homomorpheR/reference/contribute.md)
   : A site's encrypted contribution at a parameter value
 
+- [`cox_cv_results`](https://bnaras.github.io/homomorpheR/reference/cox_cv_results.md)
+  :
+
+  Precomputed results for the `cox-cv` vignette
+
 - [`cox_results`](https://bnaras.github.io/homomorpheR/reference/cox_results.md)
   :
 
@@ -182,7 +187,7 @@ You can view everything, including documentation and vignettes on the
   Precomputed results for the `cvxr-consensus-admm-dp` vignette
 
 - [`cvxr_consensus`](https://bnaras.github.io/homomorpheR/reference/cvxr_consensus.md)
-  : Precomputed encrypted Cox-lasso consensus-ADMM results
+  : Precomputed encrypted Cox elastic net consensus-ADMM results
 
 - [`encrypt_real()`](https://bnaras.github.io/homomorpheR/reference/encrypt_real.md)
   : Encrypt a real number under a Paillier public key
@@ -217,6 +222,9 @@ You can view everything, including documentation and vignettes on the
 
 - [`master_aggregate()`](https://bnaras.github.io/homomorpheR/reference/master_aggregate.md)
   : Run one round of the master/worker protocol
+
+- [`otta_gex()`](https://bnaras.github.io/homomorpheR/reference/otta_gex.md)
+  : Gene-expression matrix of the OTTA ovarian cancer cohort
 
 - [`paillier_keypair()`](https://bnaras.github.io/homomorpheR/reference/paillier_keypair.md)
   : Generate a new Paillier key pair
@@ -281,8 +289,10 @@ You can view everything, including documentation and vignettes on the
   Regression](https://bnaras.github.io/homomorpheR/articles/cox.md):
 - [Distributed Cox Regression with Threshold Key
   Generation](https://bnaras.github.io/homomorpheR/articles/cox-threshold.md):
-- [Federated Cox-Lasso via Consensus ADMM on
-  DLBCL](https://bnaras.github.io/homomorpheR/articles/cvxr-cox-lasso-dlbcl.md):
+- [Federated Cross-Validation for the Cox Elastic
+  Net](https://bnaras.github.io/homomorpheR/articles/cox-cv.md):
+- [Federated Cox Elastic Net via Consensus
+  ADMM](https://bnaras.github.io/homomorpheR/articles/cvxr-cox-enet.md):
 
 ### Prediction and retrieval
 

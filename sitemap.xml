@@ -1,11 +1,12 @@
 <urlset xmlns = 'http://www.sitemaps.org/schemas/sitemap/0.9'>
 <url><loc>https://bnaras.github.io/homomorpheR/404.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/LICENSE-text.html</loc></url>
+<url><loc>https://bnaras.github.io/homomorpheR/articles/cox-cv.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/articles/cox-threshold-dp.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/articles/cox-threshold.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/articles/cox.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/articles/cvxr-consensus-admm-dp.html</loc></url>
-<url><loc>https://bnaras.github.io/homomorpheR/articles/cvxr-cox-lasso-dlbcl.html</loc></url>
+<url><loc>https://bnaras.github.io/homomorpheR/articles/cvxr-cox-enet.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/articles/encrypted-regression.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/articles/index.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/articles/introduction.html</loc></url>
@@ -19,11 +20,10 @@
 <url><loc>https://bnaras.github.io/homomorpheR/index.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/news/index.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/CKKSMaster.html</loc></url>
-<url><loc>https://bnaras.github.io/homomorpheR/reference/DLBCL.html</loc></url>
-<url><loc>https://bnaras.github.io/homomorpheR/reference/DLBCL_gex.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/LocalSite.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/Master.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/NCParty.html</loc></url>
+<url><loc>https://bnaras.github.io/homomorpheR/reference/OTTA.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/OpenFHEParams.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/PaillierCiphertext.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/PaillierEncryptedReal.html</loc></url>
@@ -40,6 +40,7 @@
 <url><loc>https://bnaras.github.io/homomorpheR/reference/add_local_and_forward.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/add_site.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/contribute.html</loc></url>
+<url><loc>https://bnaras.github.io/homomorpheR/reference/cox_cv_results.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/cox_results.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/cox_threshold_dp_results.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/cox_threshold_results.html</loc></url>
@@ -57,6 +58,7 @@
 <url><loc>https://bnaras.github.io/homomorpheR/reference/make_threshold_master.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/make_worker.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/master_aggregate.html</loc></url>
+<url><loc>https://bnaras.github.io/homomorpheR/reference/otta_gex.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/paillier_keypair.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/partial_decrypt.html</loc></url>
 <url><loc>https://bnaras.github.io/homomorpheR/reference/random.bigz.html</loc></url>
