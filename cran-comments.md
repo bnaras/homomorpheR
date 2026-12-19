@@ -23,11 +23,7 @@ An update of homomorpheR 1.0.
 
 - macOS 27.3 (aarch64), R 4.6.2: `R CMD check --as-cran` on the
   submitted tarball.
-- win-builder, R-devel, 2026-12-17: on a build of version 1.1 made
-  before the submitted tarball. Since that build, the stored results of
-  five vignettes were recomputed with 'openfhe.R' 1.6.1, 'OpenFHE' was
-  put in single quotes in the Description field, and one line of
-  `NEWS.md` was reworded. No R code changed.
+- win-builder, R-devel, 2026-12-18: on the submitted tarball.
 
 ### R CMD check results
 
